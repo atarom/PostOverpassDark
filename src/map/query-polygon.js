@@ -30,7 +30,7 @@ export const validatePolygon = (value) => {
   return ring;
 };
 export const polygonBBox = (ring) => [Math.min(...ring.map((p)=>p[0])),Math.min(...ring.map((p)=>p[1])),Math.max(...ring.map((p)=>p[0])),Math.max(...ring.map((p)=>p[1]))];
-export const polygonWKT = (ring) => `POLYGON((${[...ring,ring[0]].map((p)=>p.join(" ")).join(",")}))`;
+const polygonWKT = (ring) => `POLYGON((${[...ring,ring[0]].map((p)=>p.join(" ")).join(",")}))`;
 export const polygonQL = (ring) => `poly:"${ring.map(([x,y])=>`${y} ${x}`).join(" ")}"`;
 export const polygonSQL = (ring) => `ST_GeomFromText('${polygonWKT(ring)}',4326)`;
 export const polygonSPARQL = (ring) => `"${polygonWKT(ring)}"^^<http://www.opengis.net/ont/geosparql#wktLiteral>`;

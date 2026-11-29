@@ -137,9 +137,9 @@ export const bboxLiteral = (bounds) => {
   return `"${shape}"^^<${GEO}>`;
 };
 export const prepareQLever = (query, getBounds, getPolygon = () => null, preserveBBox = false, resolveArea = null) => {
-  const tokens = /"""(?:\\[\s\S]|(?!""")[\s\S])*?"""|'''(?:\\[\s\S]|(?!''')[\s\S])*?'''|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|<[^<>\s"{}|^`\\]*>|#[^\r\n]*|(?:\n[ \t]*)?\{\{\s*(?:pod:)?searchArea\s*\}\}|\{\{\s*(?:bbox|polygon)\s*\}\}/gi;
+  const tokens = /"""(?:\\[\s\S]|(?!""")[\s\S])*?"""|'''(?:\\[\s\S]|(?!''')[\s\S])*?'''|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|<[^<>\s"{}|^`\\]*>|#[^\r\n]*|(?:\n[ \t]*)?\{\{\s*pod:searchArea\s*\}\}|\{\{\s*(?:bbox|polygon)\s*\}\}/gi;
   return query.replace(tokens, (token) => {
-    if (/^\{\{\s*(?:pod:)?searchArea\s*\}\}$/i.test(token.trim())) {
+    if (/^\{\{\s*pod:searchArea\s*\}\}$/i.test(token.trim())) {
       if (!resolveArea) throw Error("Ámbito de búsqueda no disponible");
       const filter = resolveArea();
       return filter ? token.slice(0,token.indexOf("{{")) + filter : "";

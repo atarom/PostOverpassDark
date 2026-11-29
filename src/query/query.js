@@ -67,18 +67,15 @@ const variableDefinitions = /\{\{\s*([A-Za-z_][\w-]*)\s*=\s*([^{}]+?)\s*\}\}/g;
 export const freezeSpatial = (input,engine,bounds,polygon = null,preserveBBox = false,world = false) => {
   const area = () => searchAreaFilter(engine,bounds,polygon,world);
   if (engine === "qlever") return prepareQLever(input,()=>bounds,()=>polygon,preserveBBox,area);
-  const variables = engine === "overpass" ? new Set([...stripComments(input).matchAll(variableDefinitions)].map((match) => match[1])) : null;
   const replace = (token) => {
-    if (/^\{\{\s*(?:pod:)?searchArea\s*\}\}$/i.test(token.trim())) {
-      const name = token.trim().slice(2,-2).trim();
-      if (variables?.has(name)) return token;
+    if (/^\{\{\s*pod:searchArea\s*\}\}$/i.test(token.trim())) {
       const filter = area();
       return filter ? token.slice(0,token.indexOf("{{")) + filter : "";
     }
     return spatialValue(token,engine,bounds,polygon,preserveBBox);
   };
-  if (engine === "postpass") return postpassSegments(input).map((part)=>part.code ? part.text.replace(/(?:\n[ \t]*)?\{\{\s*(?:pod:)?searchArea\s*\}\}|\{\{\s*(?:bbox|polygon)\s*\}\}/gi,replace) : part.text).join("");
-  return input.replace(/"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\/|(?:\n[ \t]*)?\{\{\s*(?:pod:)?searchArea\s*\}\}|\{\{\s*(?:bbox|polygon)\s*\}\}/gi,(token)=>token.trimStart().startsWith("{{") ? replace(token) : token);
+  if (engine === "postpass") return postpassSegments(input).map((part)=>part.code ? part.text.replace(/(?:\n[ \t]*)?\{\{\s*pod:searchArea\s*\}\}|\{\{\s*(?:bbox|polygon)\s*\}\}/gi,replace) : part.text).join("");
+  return input.replace(/"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\/|(?:\n[ \t]*)?\{\{\s*pod:searchArea\s*\}\}|\{\{\s*(?:bbox|polygon)\s*\}\}/gi,(token)=>token.trimStart().startsWith("{{") ? replace(token) : token);
 };
 export const isPostpassTextOnly = (input) => isQLeverSelected() ? isQLeverTable(input) : postpassSegments(input).some((part) => part.code && /\{\{\s*data\s*:\s*sql\s*,[^{}]*\bgeojson\s*=\s*false\b[^{}]*\}\}/i.test(part.text));
 export const createQueryPreparer = ({ map, storage, areaStoreKey, log, getCustomBBox = () => null, getPolygon = () => null, isWorld = () => false }) => {

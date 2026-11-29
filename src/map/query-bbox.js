@@ -1,5 +1,5 @@
 import { validatePolygon, polygonBBox, drawnPolygon } from "./query-polygon.js";
-export const validateBBox = (value) => {
+const validateBBox = (value) => {
   if (!Array.isArray(value) || value.length !== 4 || !value.every(Number.isFinite)) throw Error("BBox no válido");
   const box = value.map((coordinate) => Number(coordinate.toFixed(7)));
   const [west, south, east, north] = box;
@@ -14,7 +14,7 @@ export const visibleBBox = (map, ol) => {
   const [east, north] = ol.proj.transform([extent[2], extent[3]], view.getProjection(), "EPSG:4326");
   return [west, south, east, north];
 };
-export const drawnBBox = (extent, projection, ol) => {
+const drawnBBox = (extent, projection, ol) => {
   const [west, south] = ol.proj.transform(extent.slice(0, 2), projection, "EPSG:4326");
   const [east, north] = ol.proj.transform(extent.slice(2, 4), projection, "EPSG:4326");
   const left = ((west + 180) % 360 + 360) % 360 - 180;
@@ -85,7 +85,7 @@ export const createQueryBBox = ({ ol, map, control, beforeDraw, isBlocked = () =
     map.dispatchEvent("pod:bboxchange");
   };
   const set = (value) => commit(value == null ? null : validateBBox(value),null);
-  const setPolygon = (value) => commit(null,value == null ? null : validatePolygon(value));
+  const setPolygon = (value) => commit(null,validatePolygon(value));
   const fail = (error) => { cancel(); paint(); map.dispatchEvent({ type: "pod:bboxerror", message: error.message }); };
   const allowed = () => !drawing && !isBlocked();
   const primary = (event) => event.originalEvent.button === 0 && event.originalEvent.isPrimary !== false;
@@ -163,5 +163,5 @@ export const createQueryBBox = ({ ol, map, control, beforeDraw, isBlocked = () =
   });
   document.addEventListener("keydown", (event) => { if (drawing && event.key === "Escape") { const button = buttons[drawing]; cancel(); button.focus(); } });
   refresh();
-  return { get: () => world ? [-180,-90,180,90] : polygon ? polygonBBox(polygon) : box?.slice() ?? null, isWorld: () => world, getPolygon: () => polygon?.map((p)=>p.slice()) ?? null, set, setPolygon, cancel, isDrawing: () => Boolean(drawing), isEditing: () => Boolean(editing), cursorAt: (event) => allowed() && feature && (feature.getGeometry().intersectsCoordinate(event.coordinate) || nearEdge(event)) ? "grab" : "" };
+  return { get: () => world ? [-180,-90,180,90] : polygon ? polygonBBox(polygon) : box?.slice() ?? null, isWorld: () => world, getPolygon: () => polygon?.map((p)=>p.slice()) ?? null, clear: () => commit(null,null), cancel, isDrawing: () => Boolean(drawing), isEditing: () => Boolean(editing), cursorAt: (event) => allowed() && feature && (feature.getGeometry().intersectsCoordinate(event.coordinate) || nearEdge(event)) ? "grab" : "" };
 };

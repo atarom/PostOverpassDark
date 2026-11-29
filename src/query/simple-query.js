@@ -23,7 +23,7 @@ const splitKey = (input) => {
   if (!key || !part && /[\s"]/u.test(key)) throw Error("Clave vacía o inválida: usa comillas dobles si contiene espacios o separadores");
   return { key, operator: separator < 0 ? "" : input[separator], separator };
 };
-export const parseSimpleQuery = (input) => {
+const parseSimpleQuery = (input) => {
   const { key, operator, separator } = splitKey(input);
   if (!operator) return { key, operator, value: null, separator };
   const raw = input.slice(separator + 1);

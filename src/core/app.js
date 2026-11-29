@@ -182,7 +182,7 @@ const initializeApp = (deps) => {
     shareMessage.textContent = value;
     shareMessage.classList.toggle("err", error);
   };
-  const sharedAdvancedQuery = (text,engine) => getCustomBBox() || /\{\{\s*(?:pod:)?searchArea\s*\}\}/i.test(text) ? freezeSpatial(text,engine,searchBounds(),getPolygon(),!getCustomBBox(),isWorld()) : text;
+  const sharedAdvancedQuery = (text,engine) => getCustomBBox() || /\{\{\s*pod:searchArea\s*\}\}/i.test(text) ? freezeSpatial(text,engine,searchBounds(),getPolygon(),!getCustomBBox(),isWorld()) : text;
   const shareState = (query) => {
     const [longitude, latitude] = deps.ol.proj.toLonLat(map.getView().getCenter());
     return { query: query ?? (queryMode === "simple" ? buildSimpleQuery(getActiveQuery(),actualEngine(),searchBounds(),getPolygon(),isWorld()) : sharedAdvancedQuery(getActiveQuery(),actualEngine())), longitude: ((longitude + 180) % 360 + 360) % 360 - 180, latitude, zoom: map.getView().getZoom(), endpoint: endpoint.value, heatMode: renderMode.value === "heat", heat: mapController.getHeat(), autoRun: shareAuto.checked };
@@ -812,16 +812,16 @@ const initializeApp = (deps) => {
         editor.setMode(engine);
         renderPresets();
       }
-      editor.setQuery(shared.simple ? "" : shared.query);
-      simpleEditor.setQuery(shared.simple ? shared.query : "");
-      setQueryMode(shared.simple ? "simple" : "advanced");
+      editor.setQuery(shared.query);
+      simpleEditor.setQuery("");
+      setQueryMode("advanced");
       mapController.setHeat(shared.heat);
       renderMode.value = shared.heatMode ? "heat" : "normal";
       mapController.heatUI();
       mapController.render();
       map.getView().setCenter(deps.ol.proj.fromLonLat([shared.longitude, shared.latitude]));
       map.getView().setZoom(shared.zoom);
-      mapController.bboxTool.set(shared.bbox ?? null);
+      mapController.bboxTool.clear();
       map.updateSize();
       josm.setEngine(engine);
       syncPreset();
