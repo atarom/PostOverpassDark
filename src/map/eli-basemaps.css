@@ -1,6 +1,6 @@
 #map .pod-eli-toggle { display: grid; place-items: center; padding: 0; border-top: 1px solid #355040; }
 #map .pod-eli-toggle[aria-expanded="true"], #map .pod-eli-toggle.is-active { background: #304e38; color: #a0d2ae; }
-#map .pod-eli-panel { position: absolute; top: 0; left: calc(100% + 6px); z-index: 5; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; width: min(340px, calc(100vw - 72px)); max-height: min(640px, calc(100dvh - 26px)); padding: 12px; overflow: auto; border: 1px solid #355040; border-radius: 5px; background: #101c16f5; box-shadow: 0 5px 16px #0009; color: #dce8df; font: 12px/1.4 system-ui, sans-serif; }
+#map .pod-eli-panel { position: absolute; top: 0; left: calc(100% + 6px); z-index: 5; display: flex; flex-direction: column; gap: 8px; box-sizing: border-box; width: min(340px, calc(100cqw - 66px)); max-height: min(640px, calc(100cqh - 18px)); padding: 12px; overflow: auto; border: 1px solid #355040; border-radius: 5px; background: #101c16f5; box-shadow: 0 5px 16px #0009; color: #dce8df; font: 12px/1.4 system-ui, sans-serif; }
 #map .pod-eli-panel[hidden] { display: none; }
 #map .pod-eli-head { position: sticky; top: -12px; z-index: 1; display: flex; align-items: center; justify-content: space-between; min-height: 28px; background: #101c16; font-size: 14px; }
 #map .pod-eli-head strong { font-weight: 650; }
@@ -37,11 +37,14 @@
 #map .pod-eli-help { padding-top: 7px; border-top: 1px solid #355040; color: #8ea998; font-size: 11px; }
 #map .pod-eli-toggle:focus-visible, #map .pod-eli-panel :focus-visible { outline: 2px solid #a0d2ae; outline-offset: 1px; }
 @media (max-width: 520px) {
-#map .pod-eli-panel { width: min(310px, calc(100vw - 64px)); max-height: calc(100dvh - 20px); padding: 10px; }
+#map .pod-eli-panel { width: min(310px, calc(100cqw - 66px)); padding: 10px; }
 #map .pod-eli-list { min-height: 65px; }
 }
+@media (pointer: coarse) {
+#map .pod-eli-panel { max-width: calc(100cqw - 74px); }
+}
 @media (max-height: 350px) {
-#map .pod-eli-panel { max-height: calc(100dvh - 20px); gap: 5px; padding: 7px; }
+#map .pod-eli-panel { gap: 5px; padding: 7px; }
 #map .pod-eli-list { min-height: 55px; }
 #map .pod-eli-help { display: none; }
 }
