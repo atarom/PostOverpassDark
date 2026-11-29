@@ -1,3 +1,4 @@
+import { bindResize, bindResizeKeys } from "../core/utils.js";
 import { featureTags, numericValue } from "../analysis/analysis.js";
 import { shapeReason } from "../analysis/shape-analysis.js";
 import { purgeIcon } from "../analysis/purge-controls.js";
@@ -147,11 +148,11 @@ export const createResultsList = ({ container, controller, getIds }) => {
   let dismissed = false;
   let filterActive = false;
   let desiredWidth = Math.max(240, Number(readPreference("width")) || 300);
-  let dragging = null;
+  const maxWidth = () => Math.max(240, app.clientWidth - (app.classList.contains("pod-sidebar-hidden") ? 328 : 656));
   const visible = () => !panel.hidden;
   const syncWidth = () => {
     app.style.setProperty("--pod-results-width", `${Math.round(desiredWidth)}px`);
-    const max = Math.max(240, app.clientWidth - (app.classList.contains("pod-sidebar-hidden") ? 328 : 656));
+    const max = maxWidth();
     resizer.setAttribute("aria-valuemin", "240");
     resizer.setAttribute("aria-valuemax", String(max));
     resizer.setAttribute("aria-valuenow", String(Math.round(Math.max(240, Math.min(max, desiredWidth)))));
@@ -421,11 +422,10 @@ export const createResultsList = ({ container, controller, getIds }) => {
     syncWidth();
     if (changed) requestAnimationFrame(() => controller.map?.updateSize());
   };
-  const resizeTo = (value, persist = false) => {
-    const max = Math.max(240, app.clientWidth - (app.classList.contains("pod-sidebar-hidden") ? 328 : 656));
+  const resizeTo = (value) => {
+    const max = maxWidth();
     desiredWidth = Math.max(240, Math.min(max, Math.round(value)));
     syncWidth();
-    if (persist) savePreference("width", desiredWidth);
   };
   const hide = () => { manualOpen = false; dismissed = filterActive; refresh(); };
   toggle.onclick = () => {
@@ -435,33 +435,15 @@ export const createResultsList = ({ container, controller, getIds }) => {
   close.onclick = () => { hide(); toggle.focus(); };
   panel.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.stopPropagation(); hide(); toggle.focus(); } });
   desktop.addEventListener("change", () => { setVisible(visible()); schedulePaint(); });
-  resizer.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || !desktop.matches) return;
-    event.preventDefault();
-    dragging = { id: event.pointerId, x: event.clientX, width: panel.getBoundingClientRect().width };
-    resizer.setPointerCapture(event.pointerId);
-    app.classList.add("pod-results-resizing");
-  });
-  resizer.addEventListener("pointermove", (event) => { if (dragging?.id === event.pointerId) resizeTo(dragging.width + event.clientX - dragging.x); });
-  const finishResize = (event) => {
-    if (dragging?.id !== event.pointerId) return;
-    dragging = null;
-    app.classList.remove("pod-results-resizing");
-    savePreference("width", desiredWidth);
-    if (resizer.hasPointerCapture(event.pointerId)) resizer.releasePointerCapture(event.pointerId);
-  };
-  for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) resizer.addEventListener(name, finishResize);
-  resizer.addEventListener("keydown", (event) => {
-    const width = panel.getBoundingClientRect().width;
-    const step = event.shiftKey ? 60 : 24;
-    if (event.key === "ArrowLeft") resizeTo(width - step, true);
-    else if (event.key === "ArrowRight") resizeTo(width + step, true);
-    else if (event.key === "Home") resizeTo(240, true);
-    else if (event.key === "End") resizeTo(Infinity, true);
-    else return;
-    event.preventDefault();
-  });
-  resizer.addEventListener("dblclick", () => resizeTo(300, true));
+  const saveWidth = () => savePreference("width", desiredWidth);
+  const currentWidth = () => panel.getBoundingClientRect().width;
+  bindResize(resizer, { owner: app, activeClass: "pod-results-resizing", enabled: () => desktop.matches, start: (event) => {
+    const x = event.clientX;
+    const width = currentWidth();
+    return (event) => resizeTo(width + event.clientX - x);
+  }, save: saveWidth });
+  bindResizeKeys(resizer, { bounds: () => ({ min: 240, max: Infinity }), current: currentWidth, move: resizeTo, save: saveWidth });
+  resizer.addEventListener("dblclick", () => { resizeTo(300); saveWidth(); });
   new ResizeObserver(() => { if (visible()) schedulePaint(); }).observe(scroller);
   new ResizeObserver(() => { syncWidth(); controller.map?.updateSize(); }).observe(mapbox);
   addEventListener("resize", syncWidth);

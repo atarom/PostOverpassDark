@@ -588,32 +588,27 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
   measureButton.title = "Medir distancias: clic para añadir puntos y doble clic para terminar";
   measureButton.setAttribute("aria-label", "Medir distancias");
   measureButton.setAttribute("aria-pressed", "false");
-  Object.assign(measureButton.style, { display: "grid", placeItems: "center", padding: "0" });
   const clearMeasuresButton = document.createElement("button");
   clearMeasuresButton.type = "button";
   clearMeasuresButton.innerHTML = measureButton.innerHTML;
   clearMeasuresButton.className = "pod-map-measurement-remove";
   clearMeasuresButton.title = "Borrar mediciones de distancia";
   clearMeasuresButton.setAttribute("aria-label", "Borrar mediciones de distancia");
-  Object.assign(clearMeasuresButton.style, { display: "grid", placeItems: "center", padding: "0" });
   clearMeasuresButton.disabled = true;
   let measuring = false;
   let measureGeometry = null;
   let measureTooltip = null;
   const measureTooltips = [];
-  const measureFormat = (geometry) => {
-    const meters = ol.sphere.getLength(geometry, { projection: map.getView().getProjection() });
-    return meters >= 1000 ? `${(meters / 1000).toLocaleString("es-ES", { maximumFractionDigits: 2 })} km` : `${meters.toLocaleString("es-ES", { maximumFractionDigits: 1 })} m`;
-  };
+  const formatLength = (meters) => meters >= 1000 ? `${(meters / 1000).toLocaleString("es-ES", { maximumFractionDigits: 2 })} km` : `${meters.toLocaleString("es-ES", { maximumFractionDigits: 1 })} m`;
   const updateMeasure = (event) => {
     const geometry = event.target;
     if (!measureTooltip) return;
-    measureTooltip.getElement().textContent = measureFormat(geometry);
+    measureTooltip.getElement().textContent = formatLength(ol.sphere.getLength(geometry, { projection: map.getView().getProjection() }));
     measureTooltip.setPosition(geometry.getLastCoordinate());
   };
   measureDraw.on("drawstart", ({ feature }) => {
     const label = document.createElement("div");
-    Object.assign(label.style, { padding: "5px 8px", background: "#13221b", border: "1px solid #47634f", borderRadius: "5px", color: "#e1eae2", font: "700 12px system-ui", whiteSpace: "nowrap", pointerEvents: "none", boxShadow: "0 3px 12px #0008" });
+    label.className = "pod-measure-tooltip";
     measureTooltip = new Overlay({ element: label, offset: [0, -12], positioning: "bottom-center", stopEvent: false, insertFirst: false });
     map.addOverlay(measureTooltip);
     measureTooltips.push(measureTooltip);
@@ -626,7 +621,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     measureGeometry = null;
     if (measureTooltip) {
       updateMeasure({ target: feature.getGeometry() });
-      measureTooltip.getElement().style.background = "#203127";
+      measureTooltip.getElement().classList.add("is-complete");
       measureTooltip = null;
     }
     clearMeasuresButton.disabled = false;
@@ -646,8 +641,6 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     measuring = active;
     measureDraw.setActive(active);
     measureButton.setAttribute("aria-pressed", String(active));
-    measureButton.style.background = active ? "#304e38" : "";
-    measureButton.style.color = active ? "#a0d2ae" : "";
     map.getTargetElement().style.cursor = active ? "crosshair" : "";
     if (active) closePopup();
     else {
@@ -673,14 +666,12 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
   circleButton.title = "Medir círculo: clic en el centro, mueve el radio y doble clic para fijarlo";
   circleButton.setAttribute("aria-label", "Medir círculo");
   circleButton.setAttribute("aria-pressed", "false");
-  Object.assign(circleButton.style, { display: "grid", placeItems: "center", padding: "0" });
   const clearCirclesButton = document.createElement("button");
   clearCirclesButton.type = "button";
   clearCirclesButton.innerHTML = circleButton.innerHTML;
   clearCirclesButton.className = "pod-map-measurement-remove";
   clearCirclesButton.title = "Borrar círculos medidos";
   clearCirclesButton.setAttribute("aria-label", "Borrar círculos medidos");
-  Object.assign(clearCirclesButton.style, { display: "grid", placeItems: "center", padding: "0" });
   clearCirclesButton.disabled = true;
   const doubleClickZoom = map.getInteractions().getArray().find((interaction) => interaction instanceof ol.interaction.DoubleClickZoom);
   let restoreDoubleClickZoom = true;
@@ -692,7 +683,6 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
   let circleCenterPoint = null;
   let circleTooltip = null;
   const circleTooltips = [];
-  const formatCircleLength = (meters) => meters >= 1000 ? `${(meters / 1000).toLocaleString("es-ES", { maximumFractionDigits: 2 })} km` : `${meters.toLocaleString("es-ES", { maximumFractionDigits: 1 })} m`;
   const circleRing = (center, radius) => {
     const lon = center[0] * Math.PI / 180;
     const lat = center[1] * Math.PI / 180;
@@ -722,15 +712,13 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     if (!Number.isFinite(radius) || radius <= 0) return 0;
     circlePolygon.getGeometry().setCoordinates([circleRing(circleCenterLonLat, radius)]);
     circleRadiusLine.getGeometry().setCoordinates([circleCenter, coordinate]);
-    circleTooltip.getElement().textContent = formatCircleLength(radius);
+    circleTooltip.getElement().textContent = formatLength(radius);
     circleTooltip.setPosition(coordinate);
     return radius;
   };
   const setCircleDrawing = (active) => {
     circleDrawing = active;
     circleButton.setAttribute("aria-pressed", String(active));
-    circleButton.style.background = active ? "#304e38" : "";
-    circleButton.style.color = active ? "#a0d2ae" : "";
     if (active) {
       if (measuring) setMeasuring(false);
       if (areaDrawing) setAreaDrawing(false);
@@ -761,7 +749,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     circleCenterPoint = new Feature({ geometry: new ol.geom.Point(circleCenter) });
     circleSource.addFeatures([circlePolygon, circleRadiusLine, circleCenterPoint]);
     const label = document.createElement("div");
-    Object.assign(label.style, { padding: "5px 8px", background: "#13221b", border: "1px solid #47634f", borderRadius: "5px", color: "#e1eae2", font: "700 12px system-ui", whiteSpace: "nowrap", pointerEvents: "none", boxShadow: "0 3px 12px #0008" });
+    label.className = "pod-measure-tooltip";
     label.textContent = "0 m";
     circleTooltip = new Overlay({ element: label, offset: [0, -12], positioning: "bottom-center", stopEvent: false, insertFirst: false });
     map.addOverlay(circleTooltip);
@@ -774,7 +762,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     if (!circleDrawing) return;
     event.preventDefault();
     if (circleCenter && updateCircle(event.coordinate) > 0) {
-      circleTooltip.getElement().style.background = "#203127";
+      circleTooltip.getElement().classList.add("is-complete");
       circleCenter = null;
       circleCenterLonLat = null;
       circlePolygon = null;

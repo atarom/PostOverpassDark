@@ -12,3 +12,39 @@ export const val = (value) => {
 };
 export const abortError = (message) => new DOMException(message, "AbortError");
 export const DEFAULT_HEAT = Object.freeze({ intensity: 1, radius: 1, opacity: 0.88, weight: 1, palette: "default" });
+export const bindResize = (node, { owner, activeClass, enabled, start, save }) => {
+  let pointer = null;
+  let move;
+  node.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || pointer !== null || !enabled()) return;
+    event.preventDefault();
+    move = start(event);
+    pointer = event.pointerId;
+    node.setPointerCapture(pointer);
+    owner.classList.add(activeClass);
+  });
+  node.addEventListener("pointermove", (event) => { if (event.pointerId === pointer) move(event); });
+  const finish = (event) => {
+    if (event.pointerId !== pointer) return;
+    pointer = null;
+    move = null;
+    owner.classList.remove(activeClass);
+    save();
+    if (node.hasPointerCapture(event.pointerId)) node.releasePointerCapture(event.pointerId);
+  };
+  for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) node.addEventListener(name, finish);
+};
+export const bindResizeKeys = (node, { bounds, move, save, vertical = false, enabled = () => true, current = () => Number(node.getAttribute("aria-valuenow")) }) => {
+  node.addEventListener("keydown", (event) => {
+    if (!enabled()) return;
+    const step = event.shiftKey ? 60 : 24;
+    const { min, max } = bounds();
+    if (event.key === (vertical ? "ArrowDown" : "ArrowLeft")) move(current() - step);
+    else if (event.key === (vertical ? "ArrowUp" : "ArrowRight")) move(current() + step);
+    else if (event.key === "Home") move(min);
+    else if (event.key === "End") move(max);
+    else return;
+    event.preventDefault();
+    save();
+  });
+};

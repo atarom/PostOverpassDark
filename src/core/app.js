@@ -14,7 +14,7 @@ import { createJosmExporter } from "../export/josm-export.js";
 import { createIdsToPod } from "../export/ids-to-pod.js";
 import { collectOsmIds, getIdentifier } from "../export/osm-identifiers.js";
 import { encodeShare, encodeShareDetailed, encodeShareDeflateIds, encodeShareBrotli, decodeShare, sharedFragment, createShareComparison } from "../share/share.js";
-import { $, esc, abortError } from "./utils.js";
+import { $, esc, abortError, bindResize, bindResizeKeys } from "./utils.js";
 import { OVERPASS_PRESETS } from "../query/presets-overpass.js";
 import { POSTPASS_PRESETS } from "../query/presets-postpass.js";
 const configStylesheet = document.createElement("link");
@@ -132,7 +132,6 @@ const initializeApp = (deps) => {
   setSidebarVisible(true);
   const savedWidth = Number(storage.getItem(STORE.sidebar));
   let desiredWidth = Number.isFinite(savedWidth) && savedWidth >= 320 ? savedWidth : 430;
-  let dragging = null;
   const widthLimits = () => ({ min: 320, max: Math.max(320, innerWidth - 340) });
   const applyWidth = () => {
     const { min, max } = widthLimits();
@@ -144,41 +143,10 @@ const initializeApp = (deps) => {
     map.updateSize();
   };
   const saveWidth = () => storage.setItem(STORE.sidebar, String(Math.round(desiredWidth)));
-  splitter.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || innerWidth <= 850) return;
-    event.preventDefault();
-    dragging = event.pointerId;
-    splitter.setPointerCapture(dragging);
-    app.classList.add("is-resizing");
-  });
-  splitter.addEventListener("pointermove", (event) => {
-    if (event.pointerId !== dragging) return;
-    desiredWidth = event.clientX - app.getBoundingClientRect().left;
-    applyWidth();
-  });
-  const finishResize = (event) => {
-    if (event.pointerId !== dragging) return;
-    dragging = null;
-    app.classList.remove("is-resizing");
-    desiredWidth = Number(splitter.getAttribute("aria-valuenow"));
-    saveWidth();
-    if (splitter.hasPointerCapture(event.pointerId)) splitter.releasePointerCapture(event.pointerId);
-  };
-  const onPointerEnd = (node, handler) => ["pointerup", "pointercancel", "lostpointercapture"].forEach((name) => node.addEventListener(name, handler));
-  onPointerEnd(splitter, finishResize);
-  splitter.addEventListener("keydown", (event) => {
-    const { min, max } = widthLimits();
-    const current = Number(splitter.getAttribute("aria-valuenow"));
-    if (event.key === "ArrowLeft") desiredWidth = current - (event.shiftKey ? 60 : 24);
-    else if (event.key === "ArrowRight") desiredWidth = current + (event.shiftKey ? 60 : 24);
-    else if (event.key === "Home") desiredWidth = min;
-    else if (event.key === "End") desiredWidth = max;
-    else return;
-    event.preventDefault();
-    applyWidth();
-    desiredWidth = Number(splitter.getAttribute("aria-valuenow"));
-    saveWidth();
-  });
+  const moveSidebar = (width) => { desiredWidth = width; applyWidth(); };
+  const saveSidebar = () => { desiredWidth = Number(splitter.getAttribute("aria-valuenow")); saveWidth(); };
+  bindResize(splitter, { owner: app, activeClass: "is-resizing", enabled: () => innerWidth > 850, start: () => (event) => moveSidebar(event.clientX - app.getBoundingClientRect().left), save: saveSidebar });
+  bindResizeKeys(splitter, { bounds: widthLimits, move: moveSidebar, save: saveSidebar });
   splitter.addEventListener("dblclick", () => {
     desiredWidth = 430;
     applyWidth();
@@ -346,7 +314,6 @@ const initializeApp = (deps) => {
     panelHeights = { ...panelDefaults };
   }
   let activePanel = "status";
-  let panelDragging = null;
   const mobilePanels = () => matchMedia("(max-width: 850px)").matches;
   const panelBounds = () => {
     const minEditor = Math.min(120, Math.max(60, Math.round(side.clientHeight * 0.22)));
@@ -376,37 +343,8 @@ const initializeApp = (deps) => {
     panelHeights[activePanel] = Math.round(Math.max(min, Math.min(max, height)));
     syncPanelHeight();
   };
-  panelResize.addEventListener("pointerdown", (event) => {
-    if (event.button !== 0 || mobilePanels()) return;
-    event.preventDefault();
-    panelDragging = event.pointerId;
-    panelResize.setPointerCapture(panelDragging);
-    side.classList.add("is-panel-resizing");
-  });
-  panelResize.addEventListener("pointermove", (event) => {
-    if (event.pointerId !== panelDragging) return;
-    movePanel(side.getBoundingClientRect().bottom - tabStrip.offsetHeight - event.clientY - panelResize.offsetHeight / 2);
-  });
-  const finishPanelResize = (event) => {
-    if (event.pointerId !== panelDragging) return;
-    panelDragging = null;
-    side.classList.remove("is-panel-resizing");
-    savePanelHeight();
-    if (panelResize.hasPointerCapture(event.pointerId)) panelResize.releasePointerCapture(event.pointerId);
-  };
-  onPointerEnd(panelResize, finishPanelResize);
-  panelResize.addEventListener("keydown", (event) => {
-    if (mobilePanels()) return;
-    const current = Number(panelResize.getAttribute("aria-valuenow"));
-    const { min, max } = panelBounds();
-    if (event.key === "ArrowUp") movePanel(current + (event.shiftKey ? 60 : 24));
-    else if (event.key === "ArrowDown") movePanel(current - (event.shiftKey ? 60 : 24));
-    else if (event.key === "Home") movePanel(min);
-    else if (event.key === "End") movePanel(max);
-    else return;
-    event.preventDefault();
-    savePanelHeight();
-  });
+  bindResize(panelResize, { owner: side, activeClass: "is-panel-resizing", enabled: () => !mobilePanels(), start: () => (event) => movePanel(side.getBoundingClientRect().bottom - tabStrip.offsetHeight - event.clientY - panelResize.offsetHeight / 2), save: savePanelHeight });
+  bindResizeKeys(panelResize, { bounds: panelBounds, move: movePanel, save: savePanelHeight, vertical: true, enabled: () => !mobilePanels() });
   panelResize.addEventListener("dblclick", () => {
     if (mobilePanels()) return;
     panelHeights[activePanel] = panelDefaults[activePanel];
