@@ -6,7 +6,7 @@ const intersects = (a,b,c,d) => {
   const x = cross(a,b,c), y = cross(a,b,d), z = cross(c,d,a), w = cross(c,d,b);
   return x === 0 && onSegment(a,b,c) || y === 0 && onSegment(a,b,d) || z === 0 && onSegment(c,d,a) || w === 0 && onSegment(c,d,b) || Math.sign(x)*Math.sign(y) < 0 && Math.sign(z)*Math.sign(w) < 0;
 };
-export const validatePolygon = (value) => {
+const validatePolygon = (value) => {
   if (!Array.isArray(value) || value.length < 3 || value.length > 501 || !value.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))) throw Error("Polígono no válido (máximo 500 vértices)");
   const ring = value.map((p) => p.map(round));
   if (same(ring[0],ring.at(-1))) ring.pop();

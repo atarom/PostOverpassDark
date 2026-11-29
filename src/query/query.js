@@ -1,6 +1,6 @@
 import { searchAreaFilter } from "./simple-query.js";
 import { polygonQL, polygonSQL } from "../map/query-polygon.js";
-import { bboxBounds } from "../map/query-bbox.js";
+import { bboxBounds, visibleBBox } from "../map/query-bbox.js";
 import { abortError } from "../core/utils.js";
 import { isQLeverSelected, isQLeverTable, prepareQLever } from "./qlever.js";
 const postpassSegments = (input) => {
@@ -59,7 +59,9 @@ const spatialValue = (token,engine,bounds,polygon,preserveBBox) => {
     return engine === "overpass" ? polygonQL(polygon) : polygonSQL(polygon);
   }
   if (preserveBBox) return token;
-  const {west,south,east,north} = bounds;
+  const {south,north} = bounds;
+  const wrap = (value) => value < -180 || value > 180 ? ((value + 180) % 360 + 360) % 360 - 180 : value;
+  const west = wrap(bounds.west), east = wrap(bounds.east);
   return engine === "overpass" ? [south,west,north,east].map(coord).join(",") : `ST_SetSRID(ST_MakeBox2D(ST_MakePoint(${coord(west)},${coord(south)}),ST_MakePoint(${coord(east)},${coord(north)})),4326)`;
 };
 const stripComments = (text) => text.replace(/"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g, (part) => part.startsWith("/") ? part.replace(/[^\n]/g, "") : part).replace(/^[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
@@ -151,23 +153,7 @@ export const createQueryPreparer = ({ map, storage, areaStoreKey, log, getCustom
     }
     return date.toISOString().replace(/\.\d{3}Z$/, "Z");
   };
-  const mapBounds = () => {
-    const custom = getCustomBBox();
-    if (custom) return bboxBounds(custom);
-    const extent = map.getView().calculateExtent(map.getSize() || [1024, 768]);
-    const [west, south] = window.ol.proj.toLonLat([extent[0], extent[1]]);
-    const [east, north] = window.ol.proj.toLonLat([extent[2], extent[3]]);
-    return { west, south, east, north };
-  };
-  const qleverBounds = () => {
-    const custom = getCustomBBox();
-    if (custom) return bboxBounds(custom);
-    const view = map.getView();
-    const extent = view.calculateExtent(map.getSize() || [1024, 768]);
-    const [west, south] = window.ol.proj.transform([extent[0], extent[1]], view.getProjection(), "EPSG:4326");
-    const [east, north] = window.ol.proj.transform([extent[2], extent[3]], view.getProjection(), "EPSG:4326");
-    return { west, south, east, north };
-  };
+  const mapBounds = () => bboxBounds(getCustomBBox() ?? visibleBBox(map,window.ol));
   const prepOverpass = async (input, signal) => {
     const vars = new Map();
     let text = stripComments(input).replace(variableDefinitions, (_, key, value) => (vars.set(key, value.trim()), "")).replace(/\{\{style:[\s\S]*?\}\}/gi, "").replace(/\{\{date:([^}]+)\}\}/gi, (_, spec) => turboDate(spec)).replace(/\{\{\s*([A-Za-z_][\w-]*)\s*\}\}/g, (match, key) => vars.has(key) ? vars.get(key) : match);
@@ -187,5 +173,5 @@ export const createQueryPreparer = ({ map, storage, areaStoreKey, log, getCustom
     }
     return parts.map((part) => part.text).join("").trim();
   };
-  return { prep: (text, signal, engine) => engine === "postpass" && isQLeverSelected() ? Promise.resolve(freezeSpatial(text,"qlever",qleverBounds(),getPolygon(),false,isWorld())) : engine === "postpass" ? prepPostpass(text, signal) : prepOverpass(text, signal) };
+  return { prep: (text, signal, engine) => engine === "postpass" && isQLeverSelected() ? Promise.resolve(freezeSpatial(text,"qlever",mapBounds(),getPolygon(),false,isWorld())) : engine === "postpass" ? prepPostpass(text, signal) : prepOverpass(text, signal) };
 };

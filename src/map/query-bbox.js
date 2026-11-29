@@ -1,4 +1,4 @@
-import { validatePolygon, polygonBBox, drawnPolygon } from "./query-polygon.js";
+import { polygonBBox, drawnPolygon } from "./query-polygon.js";
 const validateBBox = (value) => {
   if (!Array.isArray(value) || value.length !== 4 || !value.every(Number.isFinite)) throw Error("BBox no válido");
   const box = value.map((coordinate) => Number(coordinate.toFixed(7)));
@@ -84,8 +84,8 @@ export const createQueryBBox = ({ ol, map, control, beforeDraw, isBlocked = () =
     paint();
     map.dispatchEvent("pod:bboxchange");
   };
-  const set = (value) => commit(value == null ? null : validateBBox(value),null);
-  const setPolygon = (value) => commit(null,validatePolygon(value));
+  const set = (value) => commit(value,null);
+  const setPolygon = (value) => commit(null,value);
   const fail = (error) => { cancel(); paint(); map.dispatchEvent({ type: "pod:bboxerror", message: error.message }); };
   const allowed = () => !drawing && !isBlocked();
   const primary = (event) => event.originalEvent.button === 0 && event.originalEvent.isPrimary !== false;

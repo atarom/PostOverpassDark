@@ -25,13 +25,13 @@ const splitKey = (input) => {
 };
 const parseSimpleQuery = (input) => {
   const { key, operator, separator } = splitKey(input);
-  if (!operator) return { key, operator, value: null, separator };
+  if (!operator) return { key, operator, value: null };
   const raw = input.slice(separator + 1);
   const valuePart = raw.startsWith('"') ? quoted(raw) : null;
   if (valuePart && raw.slice(valuePart.length).trim()) throw Error("Texto inesperado después de las comillas");
   const value = valuePart ? valuePart.value : raw;
   if (operator === "~" && !value) throw Error("Escribe una expresión regular");
-  return { key, operator, value, separator };
+  return { key, operator, value };
 };
 const sql = (value) => `E'${value.replaceAll("\\", "\\\\").replaceAll("'", "''")}'`;
 const literal = (value) => JSON.stringify(value);
