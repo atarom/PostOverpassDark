@@ -53,6 +53,32 @@ const postpassSegments = (input) => {
   return parts;
 };
 const coord = (value) => Number(value.toFixed(7));
+const postpassBBox = ({west,south,east,north}) => {
+  if (![west,south,east,north].every(Number.isFinite) || east <= west || north <= south) throw Error("Extensión del mapa no válida");
+  const width = east-west;
+  const left = width >= 360 ? -180 : west >= -180 && west < 180 ? west : ((west+180)%360+360)%360-180;
+  const right = width >= 360 ? 180 : left+width;
+  return { left: coord(left), right: coord(right), south: coord(Math.max(-90,south)), north: coord(Math.min(90,north)), full: width >= 360 };
+};
+const splitPostpassBBox = (input,mask,box) => {
+  const array = `ARRAY[ST_MakeEnvelope(${box.left},${box.south},180,${box.north},4326),ST_MakeEnvelope(-180,${box.south},${coord(box.right-360)},${box.north},4326)]`;
+  let output = "", offset = 0;
+  const invalid = () => Error("BBox cruza el antimeridiano: usa la expresión geom && {{bbox}} con la columna de geometría a la izquierda");
+  for (const match of mask.matchAll(/\{\{\s*bbox\s*\}\}/gi)) {
+    const start = match.index, end = start+match[0].length;
+    const prefix = mask.slice(0,start).match(/(?<![+\-*\/<>=~!@#%^&|`?])&&(\s*(?:\(\s*)*)$/);
+    if (!prefix) throw invalid();
+    const count = (prefix[1].match(/\(/g) || []).length;
+    const closing = mask.slice(end).match(new RegExp(`^(?:\\s*\\)){${count}}`));
+    if (!closing || /^\s*::/.test(mask.slice(end+closing[0].length))) throw invalid();
+    if (count) {
+      const at = prefix.index+2+prefix[1].indexOf("(");
+      output += input.slice(offset,at)+" ANY "+input.slice(at,start)+array;
+    } else output += input.slice(offset,start)+` ANY (${array})`;
+    offset = end;
+  }
+  return output+input.slice(offset);
+};
 const spatialValue = (token,engine,bounds,polygon,preserveBBox) => {
   if (/^\{\{\s*polygon\s*\}\}$/i.test(token)) {
     if (!polygon) throw Error("Dibuja un polígono de consulta");
@@ -62,7 +88,7 @@ const spatialValue = (token,engine,bounds,polygon,preserveBBox) => {
   const {south,north} = bounds;
   const wrap = (value) => value < -180 || value > 180 ? ((value + 180) % 360 + 360) % 360 - 180 : value;
   const west = wrap(bounds.west), east = wrap(bounds.east);
-  return engine === "overpass" ? [south,west,north,east].map(coord).join(",") : `ST_SetSRID(ST_MakeBox2D(ST_MakePoint(${coord(west)},${coord(south)}),ST_MakePoint(${coord(east)},${coord(north)})),4326)`;
+  return [south,west,north,east].map(coord).join(",");
 };
 const stripComments = (text) => text.replace(/"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g, (part) => part.startsWith("/") ? part.replace(/[^\n]/g, "") : part).replace(/^[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
 const variableDefinitions = /\{\{\s*([A-Za-z_][\w-]*)\s*=\s*([^{}]+?)\s*\}\}/g;
@@ -76,7 +102,18 @@ export const freezeSpatial = (input,engine,bounds,polygon = null,preserveBBox = 
     }
     return spatialValue(token,engine,bounds,polygon,preserveBBox);
   };
-  if (engine === "postpass") return postpassSegments(input).map((part)=>part.code ? part.text.replace(/(?:\n[ \t]*)?\{\{\s*pod:searchArea\s*\}\}|\{\{\s*(?:bbox|polygon)\s*\}\}/gi,replace) : part.text).join("");
+  if (engine === "postpass") {
+    let parts = postpassSegments(input);
+    let bbox = null;
+    if (parts.some((part)=>part.code && /\{\{\s*bbox\s*\}\}/i.test(part.text))) {
+      const box = postpassBBox(bounds);
+      if (box.right > 180) {
+        const mask = parts.map((part)=>part.code ? part.text : /^(?:--|\/\*)/.test(part.text) ? part.text.replace(/[^\r\n]/g," ") : part.text.replace(/[\s\S]/g,"\0")).join("");
+        parts = postpassSegments(splitPostpassBBox(input,mask,box));
+      } else if (!preserveBBox || box.full) bbox = `ST_SetSRID(ST_MakeBox2D(ST_MakePoint(${box.left},${box.south}),ST_MakePoint(${box.right},${box.north})),4326)`;
+    }
+    return parts.map((part)=>part.code ? part.text.replace(/(?:\n[ \t]*)?\{\{\s*pod:searchArea\s*\}\}|\{\{\s*(?:bbox|polygon)\s*\}\}/gi,(token)=>/^\{\{\s*bbox\s*\}\}$/i.test(token) ? bbox ?? token : replace(token)) : part.text).join("");
+  }
   return input.replace(/"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\/|(?:\n[ \t]*)?\{\{\s*pod:searchArea\s*\}\}|\{\{\s*(?:bbox|polygon)\s*\}\}/gi,(token)=>token.trimStart().startsWith("{{") ? replace(token) : token);
 };
 export const isPostpassTextOnly = (input) => isQLeverSelected() ? isQLeverTable(input) : postpassSegments(input).some((part) => part.code && /\{\{\s*data\s*:\s*sql\s*,[^{}]*\bgeojson\s*=\s*false\b[^{}]*\}\}/i.test(part.text));

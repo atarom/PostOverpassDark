@@ -182,7 +182,7 @@ const initializeApp = (deps) => {
     shareMessage.textContent = value;
     shareMessage.classList.toggle("err", error);
   };
-  const sharedAdvancedQuery = (text,engine) => getCustomBBox() || /\{\{\s*pod:searchArea\s*\}\}/i.test(text) ? freezeSpatial(text,engine,searchBounds(),getPolygon(),!getCustomBBox(),isWorld()) : text;
+  const sharedAdvancedQuery = (text,engine) => getCustomBBox() || /\{\{\s*pod:searchArea\s*\}\}/i.test(text) || engine === "postpass" && /\{\{\s*bbox\s*\}\}/i.test(text) ? freezeSpatial(text,engine,searchBounds(),getPolygon(),!getCustomBBox(),isWorld()) : text;
   const shareState = (query) => {
     const [longitude, latitude] = deps.ol.proj.toLonLat(map.getView().getCenter());
     return { query: query ?? (queryMode === "simple" ? buildSimpleQuery(getActiveQuery(),actualEngine(),searchBounds(),getPolygon(),isWorld()) : sharedAdvancedQuery(getActiveQuery(),actualEngine())), longitude: ((longitude + 180) % 360 + 360) % 360 - 180, latitude, zoom: map.getView().getZoom(), endpoint: endpoint.value, heatMode: renderMode.value === "heat", heat: mapController.getHeat(), autoRun: shareAuto.checked };
