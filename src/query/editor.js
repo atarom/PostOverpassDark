@@ -282,6 +282,8 @@ export const createEditor = ({ deps, queryNode, wrapMode, engine, defaults, onCh
   const macroOpts = () => [
     ...[
       ["bbox", "BBox"],
+      ["polygon", "Polígono de consulta"],
+      ["pod:searchArea", "Ámbito de búsqueda"],
       ["center", "Centro"],
       ["zoom", "Zoom"]
     ].map(([label, name]) => ({
@@ -317,6 +319,18 @@ export const createEditor = ({ deps, queryNode, wrapMode, engine, defaults, onCh
             apply: macroApply("bbox"),
             type: "constant",
             detail: "BBox PostGIS"
+          },
+          {
+            label: "polygon",
+            apply: macroApply("polygon"),
+            type: "constant",
+            detail: "Polígono de consulta PostGIS"
+          },
+          {
+            label: "pod:searchArea",
+            apply: macroApply("pod:searchArea"),
+            type: "constant",
+            detail: "Filtro de ámbito para geom"
           },
           {
             label: "geocodeArea",

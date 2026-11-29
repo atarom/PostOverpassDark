@@ -45,6 +45,18 @@ const convertOverpass = (input) => {
   }
   return geo;
 };
+const hasOnlyCenters = (input) => Array.isArray(input?.elements) && input.elements.some((element) => element.center) && input.elements.every((element) => OSM_TYPES.includes(element.type) && !element.geometry && !element.nodes && !element.members && (element.type === "node" || element.center));
+const convertOverpassCenters = (input) => {
+  if (!Array.isArray(input?.elements)) throw Error("Respuesta Overpass sin elementos");
+  const features = [];
+  for (const element of input.elements) {
+    const { type, id, tags = {} } = element;
+    const position = type === "node" && Number.isFinite(element.lon) ? element : element.center;
+    if (!OSM_TYPES.includes(type) || id == null || !Number.isFinite(position?.lon) || !Number.isFinite(position?.lat)) continue;
+    features.push({ type: "Feature", id: `${type}/${id}`, geometry: { type: "Point", coordinates: [position.lon, position.lat] }, properties: { type, id: type === "node" ? String(id) : id, tags, relations: [], meta: Object.fromEntries(Object.entries(element).filter(([key]) => key !== "center" && OSM_METADATA.has(key))) } });
+  }
+  return { type: "FeatureCollection", features };
+};
 const cleanText = (value) => String(value ?? "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
 const ERROR_RX = /\berror\b|parse error|static error|runtime error|timeout|time-out|timed out|out of memory|rate limit|too many requests|bad request|failed|gateway|service unavailable/i;
 export const readResponseJson = (text, contentType) => {
@@ -85,7 +97,7 @@ const outputFormat = (query) => {
   const format = directives.map((directive) => directive.match(/^\[\s*out\s*:\s*(xml|json|csv|custom|popup)\b/i)?.[1]).find(Boolean);
   return format?.toLowerCase() || "xml";
 };
-export const parseResponse = (text, contentType, engine, query, postpassTextOnly = false, decoded = null) => {
+export const parseResponse = (text, contentType, engine, query, postpassTextOnly = false, decoded = null, centersOnly = false) => {
   const postpass = engine === "postpass";
   const format = postpass ? "json" : outputFormat(query);
   if (postpass && postpassTextOnly) return { geo: null, cnt: null, raw: text, textOnly: true, format: "raw" };
@@ -100,7 +112,7 @@ export const parseResponse = (text, contentType, engine, query, postpassTextOnly
     }
     if (postpass && (value?.type !== "FeatureCollection" || !Array.isArray(value.features))) throw Error("Postpass no devolvió un GeoJSON FeatureCollection");
     if (postpass) originalPostpass.set(value, text);
-    return { geo: postpass ? value : convertOverpass(value), cnt: postpass ? countPostpass(value) : count(value), raw: text, timestamp: postpass ? value.postpass_properties?.timestamp : value.osm3s?.timestamp_osm_base };
+    return { geo: postpass ? value : (centersOnly || hasOnlyCenters(value)) ? convertOverpassCenters(value) : convertOverpass(value), cnt: postpass ? countPostpass(value) : count(value), raw: text, timestamp: postpass ? value.postpass_properties?.timestamp : value.osm3s?.timestamp_osm_base };
   }
   const value = new DOMParser().parseFromString(text, "text/xml");
   if (value.querySelector("parsererror")) throw Error("Respuesta XML inválida");

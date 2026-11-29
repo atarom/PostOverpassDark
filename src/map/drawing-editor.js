@@ -153,7 +153,7 @@ export const createDrawingEditor = ({ ol, map }) => {
   let selected = null;
   let stagedCircle = [];
   let syncing = false;
-  const drawingActive = () => map.getInteractions().getArray().some((interaction) => interaction instanceof ol.interaction.Draw && interaction.getActive()) || circleButton.getAttribute("aria-pressed") === "true";
+  const drawingActive = () => map.getTargetElement().classList.contains("pod-bbox-drawing") || map.getInteractions().getArray().some((interaction) => interaction instanceof ol.interaction.Draw && interaction.getActive()) || circleButton.getAttribute("aria-pressed") === "true";
   const tooltipAt = (coordinate) => map.getOverlays().getArray().find((overlay) => distanceSquared(overlay.getPosition(), coordinate) < 0.01 && isDistanceLabel(overlay.getElement())) || null;
   const setSelected = (record) => {
     if (selected === record) return;

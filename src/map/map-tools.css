@@ -25,3 +25,9 @@
 @media (pointer: coarse) {
 #map .ol-overlaycontainer-stopevent { --pod-control-size: 40px; }
 }
+#map .ol-zoom > .pod-query-bbox { font-size: 10px; font-weight: 700; border-top: 1px solid #355040; }
+#map .ol-zoom > .pod-query-bbox[aria-pressed="true"] { color: #8ac6df; background: #203b47; box-shadow: inset 0 0 0 2px #8ac6df; }
+#map .ol-zoom > .pod-query-bbox[data-state="drawing"] { color: #f4db9b; box-shadow: inset 0 0 0 2px #f4db9b; }
+#map .pod-query-bbox:focus-visible { outline: 2px solid #8ac6df; outline-offset: -2px; }
+#map.pod-bbox-drawing { cursor: crosshair !important; }
+#map .pod-query-bbox-drag { border: 2px dashed #8ac6df; background: rgba(138,198,223,0.12); box-sizing: border-box; }

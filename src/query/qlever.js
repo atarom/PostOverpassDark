@@ -1,3 +1,4 @@
+import { polygonSPARQL } from "../map/query-polygon.js";
 import { QLEVER_ENDPOINT } from "../core/servers.js";
 const GEO = "http://www.opengis.net/ont/geosparql#wktLiteral";
 const KEY_PREFIX = /^https?:\/\/(?:www\.|wiki\.)?openstreetmap\.org\/wiki\/Key:/;
@@ -135,7 +136,15 @@ export const bboxLiteral = (bounds) => {
   }
   return `"${shape}"^^<${GEO}>`;
 };
-export const prepareQLever = (query, getBounds) => {
-  const tokens = /"""(?:\\[\s\S]|(?!""")[\s\S])*?"""|'''(?:\\[\s\S]|(?!''')[\s\S])*?'''|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|<[^<>\s"{}|^`\\]*>|#[^\r\n]*|\{\{\s*bbox\s*\}\}/gi;
-  return query.replace(tokens, (token) => /^\{\{\s*bbox\s*\}\}$/i.test(token) ? bboxLiteral(getBounds()) : token).trim();
+export const prepareQLever = (query, getBounds, getPolygon = () => null, preserveBBox = false, resolveArea = null) => {
+  const tokens = /"""(?:\\[\s\S]|(?!""")[\s\S])*?"""|'''(?:\\[\s\S]|(?!''')[\s\S])*?'''|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|<[^<>\s"{}|^`\\]*>|#[^\r\n]*|(?:\n[ \t]*)?\{\{\s*(?:pod:)?searchArea\s*\}\}|\{\{\s*(?:bbox|polygon)\s*\}\}/gi;
+  return query.replace(tokens, (token) => {
+    if (/^\{\{\s*(?:pod:)?searchArea\s*\}\}$/i.test(token.trim())) {
+      if (!resolveArea) throw Error("Ámbito de búsqueda no disponible");
+      const filter = resolveArea();
+      return filter ? token.slice(0,token.indexOf("{{")) + filter : "";
+    }
+    if (/^\{\{\s*polygon\s*\}\}$/i.test(token)) { const ring = getPolygon(); if (!ring) throw Error("Dibuja un polígono de consulta"); return polygonSPARQL(ring); }
+    return !preserveBBox && /^\{\{\s*bbox\s*\}\}$/i.test(token) ? bboxLiteral(getBounds()) : token;
+  }).trim();
 };

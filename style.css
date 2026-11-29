@@ -33,7 +33,20 @@ button:disabled, select:disabled, input:disabled { opacity: 0.55; cursor: not-al
 .heatcfg label { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
 .heatcfg output { color: var(--a); font-family: var(--mono); font-weight: 800; text-transform: none; }
 .heatcfg input[type="range"], .analysis-body input[type="range"] { width: 100%; height: 24px; margin: 0; accent-color: var(--a); cursor: pointer; }
-.edit { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; border-bottom: 1px solid var(--b); background: #0e1713; }
+.edit { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; border-bottom: 1px solid var(--b); background: #0e1713; }
+#simpleQueryRow { display: flex; align-items: center; flex: none; min-width: 0; min-height: 31px; border-bottom: 1px solid var(--b); background: #0e1713; cursor: text; }
+#simpleQueryLabel { flex: none; padding: 0 7px; color: var(--a); font: 800 11px var(--sans); }
+#simpleQuery { flex: 1; min-width: 0; overflow: hidden; color: var(--t); font: 13px var(--mono); }
+#simpleQuery .cm-editor { height: 30px; min-height: 30px; }
+#simpleQuery .cm-scroller { overflow: auto hidden !important; }
+#simpleQuery .cm-content { white-space: pre; padding: 7px 0; }
+#simpleQuery .cm-line { padding: 0 5px; }
+#simpleQuery .cm-placeholder { color: var(--m); }
+.pod-simple-key { color: #ff79c6; }
+.pod-simple-operator { color: #b9cabc; }
+.pod-simple-value { color: #efc17e; }
+.edit[data-query-mode="advanced"] #simpleQueryRow, .edit[data-query-mode="simple"] #query { opacity: .45; }
+.edit[data-query-mode="simple"] #simpleQueryRow { box-shadow: inset 3px 0 var(--a); border-bottom-color: var(--a); }
 #query { flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: #0e1713; color: #d7e6d9; font: 13px var(--mono); }
 .cm-editor { height: 100%; }
 .cm-editor.pod-overpass { background: #0e1713; color: #d7e6d9; font: 13px var(--mono); }

@@ -1,3 +1,4 @@
+import { createQueryBBox } from "./query-bbox.js";
 import { geometryInsideArea, circleRing, formatDistance } from "./geometry.js";
 import { esc, val, DEFAULT_HEAT, loadStylesheet } from "../core/utils.js";
 import { featureTags, matchesTagValue, numericValue, compilePatterns } from "../analysis/analysis.js";
@@ -596,6 +597,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
   };
   measureDraw.on("drawabort", clearMeasurePreview);
   const setMeasuring = (active) => {
+    if (active) bboxTool.cancel();
     if (active && circleDrawing) setCircleDrawing(false);
     measuring = active;
     measureDraw.setActive(active);
@@ -663,6 +665,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     return radius;
   };
   const setCircleDrawing = (active) => {
+    if (active) bboxTool.cancel();
     circleDrawing = active;
     circleButton.setAttribute("aria-pressed", String(active));
     if (active) {
@@ -748,6 +751,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     refreshToolsToggle();
   };
   const setAreaDrawing = (active) => {
+    if (active) bboxTool.cancel();
     areaDrawing = active;
     areaDraw.setActive(active);
     if (!active) areaDraw.abortDrawing();
@@ -766,6 +770,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     resultsChanged?.();
   });
   areaControls();
+  const bboxTool = createQueryBBox({ ol, map, control: zoomControl, isBlocked: () => measuring || circleDrawing || areaDrawing, beforeDraw: () => { if (measuring) setMeasuring(false); if (circleDrawing) setCircleDrawing(false); if (areaDrawing) setAreaDrawing(false); closePopup(); } });
   measurementTools.append(measureButton, circleButton, clearMeasuresButton, clearCirclesButton);
   filterTools.append(areaButton, clearAreaButton);
   const draw = (collection, { fitBounds = true, filters = options } = {}) => {
@@ -868,7 +873,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
   palette.onchange = () => { heat.palette = COLORS[palette.value] ? palette.value : "default"; heatSave(); heatPaint(); };
   reset.onclick = () => { heat = { ...DEFAULT_HEAT }; heatSave(); heatUI(); heatPaint(); };
   map.on("singleclick", (event) => {
-    if (measuring || circleDrawing || areaDrawing || renderMode.value === "heat") return;
+    if (bboxTool.isDrawing() || bboxTool.isEditing() || measuring || circleDrawing || areaDrawing || renderMode.value === "heat") return;
     const selected = map.forEachFeatureAtPixel(event.pixel, (feature) => feature, { hitTolerance: 3, layerFilter: (layer) => layer === vectorLayer });
     popupHits = collectPopupHits(vectorSource, event.coordinate, map.getView().getResolution(), isResultMatch, selected);
     if (!popupHits.length) { closePopup(); return; }
@@ -877,11 +882,11 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     showPopupHit(0);
   });
   map.on("pointermove", (event) => {
-    if (event.dragging || measuring || circleDrawing || areaDrawing || renderMode.value === "heat") return;
-    map.getTargetElement().style.cursor = map.hasFeatureAtPixel(event.pixel, { layerFilter: (layer) => layer === vectorLayer }) ? "pointer" : "";
+    if (event.dragging || bboxTool.isDrawing() || bboxTool.isEditing() || measuring || circleDrawing || areaDrawing || renderMode.value === "heat") return;
+    map.getTargetElement().style.cursor = bboxTool.cursorAt(event) || (map.hasFeatureAtPixel(event.pixel, { layerFilter: (layer) => layer === vectorLayer }) ? "pointer" : "");
   });
   const clear = () => { closePopup(); clearResultSelection(); geo = null; rendered = []; heatReady = false; heatShared = false; heatDirty = 0; vectorDirty = false; lastColorSignature = ""; lastNumericKey = undefined; lastGeometryValues = null; lastSpatialFlags = null; regexPatterns = []; vectorSource.clear(true); heatSource.clear(true); heatLayer.setSource(heatSource); };
   heatUI();
   render();
-  return { map, draw, clear, purge, onPurge: (callback) => { purgeRequested = callback; }, requestResultPurge: (index) => purgeRequested?.(index), render, heatUI, getHeat, setHeat, hasGeo: () => Boolean(geo), applyFilters, hasResultFilter, getShapeReference, getResultSource: () => rendered, isResultMatch, isSelectedResultMatch: () => selectedIndex === null || isResultMatch(featureByIndex(selectedIndex)), clearResultSelection, selectResult, setResultViewLocked, onResultsChanged: (callback) => { resultsChanged = callback; } };
+  return { map, bboxTool, draw, clear, purge, onPurge: (callback) => { purgeRequested = callback; }, requestResultPurge: (index) => purgeRequested?.(index), render, heatUI, getHeat, setHeat, hasGeo: () => Boolean(geo), applyFilters, hasResultFilter, getShapeReference, getResultSource: () => rendered, isResultMatch, isSelectedResultMatch: () => selectedIndex === null || isResultMatch(featureByIndex(selectedIndex)), clearResultSelection, selectResult, setResultViewLocked, onResultsChanged: (callback) => { resultsChanged = callback; } };
 };

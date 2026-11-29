@@ -1,3 +1,4 @@
+import { validateBBox } from "../map/query-bbox.js";
 import { PUBLIC_SERVERS, DEFAULT_ENDPOINT } from "../core/servers.js";
 import { DEFAULT_HEAT, loadStylesheet } from "../core/utils.js";
 import { encodeIdLists, decodeIdLists } from "./ids-codec.js";
@@ -88,7 +89,7 @@ const decodeData = (bytes) => {
   if (!bytes.length) throw Error("Enlace compartido vacío");
   const pos = { index: 0 };
   const flags = bytes[pos.index++];
-  if (flags & 240) throw Error("Versión de enlace incompatible");
+  if (flags & 192) throw Error("Versión de enlace incompatible");
   const longitude = readSigned(bytes, pos) / 1e6;
   const latitude = readSigned(bytes, pos) / 1e6;
   const zoom = readVar(bytes, pos) / 1000;
@@ -123,9 +124,11 @@ const decodeData = (bytes) => {
       if (!heat.palette) throw Error("Paleta de calor no válida");
     }
   }
+  const bbox = flags & 32 ? validateBBox(Array.from({ length: 4 }, () => readSigned(bytes, pos) / 1e7)) : null;
   const query = decoder.decode(bytes.subarray(pos.index));
   if (!query.trim()) throw Error("El enlace no contiene una consulta");
-  return { query, longitude, latitude, zoom, endpoint, heatMode: Boolean(flags & 2), heat, autoRun: !(flags & 1) };
+  if (flags & 16 && /[\r\n]/.test(query)) throw Error("Consulta simple compartida no válida");
+  return { query, bbox, simple: Boolean(flags & 16), longitude, latitude, zoom, endpoint, heatMode: Boolean(flags & 2), heat, autoRun: !(flags & 1) };
 };
 export const encodeShareDetailed = async (state) => {
   const bytes = encodeData(state);
