@@ -1,4 +1,4 @@
-import { $ } from "../core/utils.js";
+import { $, loadStylesheet } from "../core/utils.js";
 import { createDataViewer } from "./data-viewer.js";
 import { QLEVER_ENDPOINT } from "../core/servers.js";
 import { getQLeverTimestamp, describeQLeverTimestamp } from "../query/qlever-timestamp.js";
@@ -8,10 +8,7 @@ export const createUI = ({ map, status, dataOutput, dataView, overlay, overlayLo
   let previousFocus = null;
   let geoData = null;
   let qleverAgeTimer;
-  const stylesheet = document.createElement("link");
-  stylesheet.rel = "stylesheet";
-  stylesheet.href = new URL("./status-panel.css", import.meta.url).href;
-  document.head.append(stylesheet);
+  loadStylesheet(new URL("./status-panel.css", import.meta.url).href);
   const viewer = createDataViewer({ data, dataView, dataOutput, copyButton, getGeo: () => geoData });
   const log = (message) => {
     overlayLog.textContent += message + "\n";

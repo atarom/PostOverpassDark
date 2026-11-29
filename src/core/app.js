@@ -14,13 +14,10 @@ import { createJosmExporter } from "../export/josm-export.js";
 import { createIdsToPod } from "../export/ids-to-pod.js";
 import { collectOsmIds, getIdentifier } from "../export/osm-identifiers.js";
 import { encodeShare, encodeShareDetailed, encodeShareDeflateIds, encodeShareBrotli, decodeShare, sharedFragment, createShareComparison } from "../share/share.js";
-import { $, esc, abortError, bindResize, bindResizeKeys } from "./utils.js";
+import { $, esc, abortError, bindResize, bindResizeKeys, loadStylesheet } from "./utils.js";
 import { OVERPASS_PRESETS } from "../query/presets-overpass.js";
 import { POSTPASS_PRESETS } from "../query/presets-postpass.js";
-const configStylesheet = document.createElement("link");
-configStylesheet.rel = "stylesheet";
-configStylesheet.href = new URL("../ui/config-panel.css", import.meta.url).href;
-document.head.append(configStylesheet);
+loadStylesheet(new URL("../ui/config-panel.css", import.meta.url).href);
 const STORE = { endpoint: "postoverpassdark:endpoint", wrap: "postoverpassdark:wrap", mode: "postoverpassdark:render", heat: "postoverpassdark:heat", areas: "postoverpassdark:geocode-areas", sidebar: "postoverpassdark:sidebar-width" };
 const PRESETS = { overpass: OVERPASS_PRESETS, postpass: POSTPASS_PRESETS };
 const initializeApp = (deps) => {

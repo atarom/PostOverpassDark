@@ -1,4 +1,4 @@
-import { bindResize, bindResizeKeys } from "../core/utils.js";
+import { bindResize, bindResizeKeys, loadStylesheet } from "../core/utils.js";
 import { featureTags, numericValue } from "../analysis/analysis.js";
 import { shapeReason } from "../analysis/shape-analysis.js";
 import { purgeIcon } from "../analysis/purge-controls.js";
@@ -29,10 +29,7 @@ const savePreference = (key, value) => { try { localStorage.setItem(`postoverpas
 export const createResultsList = ({ container, controller, getIds }) => {
   const app = container.closest(".app");
   const mapbox = app.querySelector(".mapbox");
-  const stylesheet = document.createElement("link");
-  stylesheet.rel = "stylesheet";
-  stylesheet.href = new URL("./results-panel.css", import.meta.url).href;
-  document.head.append(stylesheet);
+  loadStylesheet(new URL("./results-panel.css", import.meta.url).href);
   const panel = document.createElement("aside");
   panel.id = "podResultsPanel";
   panel.className = "pod-results-panel";

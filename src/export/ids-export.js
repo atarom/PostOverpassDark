@@ -1,3 +1,4 @@
+import { loadStylesheet, downloadBlob } from "../core/utils.js";
 import { formatJosmIds } from "./osm-identifiers.js";
 const TYPES = ["node", "way", "rel"];
 const NAMES = { node: "node", way: "way", rel: "relation" };
@@ -47,10 +48,7 @@ const formatIds = (groups, preset, domain = "www.openstreetmap.org") => {
   throw Error("Preset de IDs no reconocido");
 };
 export const createIdsExporter = ({ getIds }) => {
-  const stylesheet = document.createElement("link");
-  stylesheet.rel = "stylesheet";
-  stylesheet.href = new URL("./ids-export.css", import.meta.url).href;
-  document.head.append(stylesheet);
+  loadStylesheet(new URL("./ids-export.css", import.meta.url).href);
   const button = document.createElement("button");
   button.type = "button";
   button.id = "exportIdsBtn";
@@ -203,14 +201,7 @@ export const createIdsExporter = ({ getIds }) => {
     syncButtons();
     try {
       const blob = getBlob();
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `postoverpassdark-ids-${preset.select.value}.${EXTENSIONS[preset.select.value]}`;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      downloadBlob(blob, `postoverpassdark-ids-${preset.select.value}.${EXTENSIONS[preset.select.value]}`, 1500);
       notify(`${cache.count.toLocaleString("es-ES")} IDs preparados para descargar.`);
     } catch (error) { notify(`No se pudo generar el archivo: ${error.message || String(error)}`, true); }
     finally { finish(); }

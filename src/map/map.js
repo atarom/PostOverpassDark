@@ -1,4 +1,5 @@
-import { esc, val, DEFAULT_HEAT } from "../core/utils.js";
+import { geometryInsideArea, circleRing, formatDistance } from "./geometry.js";
+import { esc, val, DEFAULT_HEAT, loadStylesheet } from "../core/utils.js";
 import { featureTags, matchesTagValue, numericValue, compilePatterns } from "../analysis/analysis.js";
 import { getOsmReference } from "../export/osm-identifiers.js";
 import { formatTagValue, loadTagLinks } from "./tag-links.js";
@@ -87,44 +88,6 @@ const RED = ["case", SPATIAL_ACTIVE, 244, OUTLIER_ACTIVE, 237, ["all", ["==", ["
 const GREEN = ["case", SPATIAL_ACTIVE, 98, OUTLIER_ACTIVE, 153, ["all", ["==", ["var", "numericEnabled"], 1], BAD], 132, ["floor", ["%", ["/", PACKED_COLOR, 256], 256]]];
 const BLUE = ["case", SPATIAL_ACTIVE, 100, OUTLIER_ACTIVE, 134, ["all", ["==", ["var", "numericEnabled"], 1], BAD], 145, ["%", PACKED_COLOR, 256]];
 const styleColor = (alpha) => ["color", RED, GREEN, BLUE, alpha];
-const geometryInsideArea = (geometry, area) => {
-  const bounds = geometry.getExtent();
-  const limit = area.getExtent();
-  if (bounds[0] < limit[0] || bounds[1] < limit[1] || bounds[2] > limit[2] || bounds[3] > limit[3]) return false;
-  const ring = area.getCoordinates()[0];
-  const inside = (point) => area.intersectsCoordinate(point);
-  const segment = (a, b) => {
-    if (!inside(a) || !inside(b)) return false;
-    const dx = b[0] - a[0], dy = b[1] - a[1];
-    const cuts = [0, 1];
-    for (let i = 1; i < ring.length; i++) {
-      const c = ring[i - 1], d = ring[i];
-      const ex = d[0] - c[0], ey = d[1] - c[1];
-      const det = dx * ey - dy * ex;
-      if (Math.abs(det) < 1e-12) continue;
-      const qx = c[0] - a[0], qy = c[1] - a[1];
-      const t = (qx * ey - qy * ex) / det;
-      const u = (qx * dy - qy * dx) / det;
-      if (t > 0 && t < 1 && u >= 0 && u <= 1) cuts.push(t);
-    }
-    cuts.sort((a, b) => a - b);
-    for (let i = 1; i < cuts.length; i++) {
-      if (cuts[i] - cuts[i - 1] < 1e-12) continue;
-      const t = (cuts[i] + cuts[i - 1]) / 2;
-      if (!inside([a[0] + t * dx, a[1] + t * dy])) return false;
-    }
-    return true;
-  };
-  const path = (points) => points.length > 0 && points.every((point, index) => inside(point) && (index === 0 || segment(points[index - 1], point)));
-  const type = geometry.getType();
-  if (type === "Point") return inside(geometry.getCoordinates());
-  if (type === "MultiPoint") return geometry.getCoordinates().length > 0 && geometry.getCoordinates().every(inside);
-  if (type === "LineString") return path(geometry.getCoordinates());
-  if (type === "MultiLineString" || type === "Polygon") return geometry.getCoordinates().length > 0 && geometry.getCoordinates().every(path);
-  if (type === "MultiPolygon") return geometry.getCoordinates().length > 0 && geometry.getCoordinates().every((polygon) => polygon.every(path));
-  if (type === "GeometryCollection") return geometry.getGeometries().length > 0 && geometry.getGeometries().every((part) => geometryInsideArea(part, area));
-  return false;
-};
 export const createMapController = ({ ol, storage, heatStoreKey, renderMode, heatElements }) => {
   const { config, radius, intensity, opacity, weight, palette, radiusValue, intensityValue, opacityValue, weightValue, reset } = heatElements;
   const { Map: OlMap, View, Feature, Overlay, format: { GeoJSON }, geom: { Point }, layer: { Tile, WebGLVector, Heatmap }, source: { OSM, Vector }, proj: { fromLonLat } } = ol;
@@ -568,10 +531,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
   });
   setToolsOpen(false);
   zoomControl?.append(toolsToggle, toolsPanel);
-  const toolsStyles = document.createElement("link");
-  toolsStyles.rel = "stylesheet";
-  toolsStyles.href = "./src/map/map-tools.css";
-  document.head.append(toolsStyles);
+  loadStylesheet("./src/map/map-tools.css");
   const refreshToolsToggle = () => {
     const active = [measureButton, circleButton, areaButton].some((button) => button.getAttribute("aria-pressed") === "true");
     toolsToggle.classList.toggle("is-active", active);
@@ -599,11 +559,10 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
   let measureGeometry = null;
   let measureTooltip = null;
   const measureTooltips = [];
-  const formatLength = (meters) => meters >= 1000 ? `${(meters / 1000).toLocaleString("es-ES", { maximumFractionDigits: 2 })} km` : `${meters.toLocaleString("es-ES", { maximumFractionDigits: 1 })} m`;
   const updateMeasure = (event) => {
     const geometry = event.target;
     if (!measureTooltip) return;
-    measureTooltip.getElement().textContent = formatLength(ol.sphere.getLength(geometry, { projection: map.getView().getProjection() }));
+    measureTooltip.getElement().textContent = formatDistance(ol.sphere.getLength(geometry, { projection: map.getView().getProjection() }));
     measureTooltip.setPosition(geometry.getLastCoordinate());
   };
   measureDraw.on("drawstart", ({ feature }) => {
@@ -683,19 +642,6 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
   let circleCenterPoint = null;
   let circleTooltip = null;
   const circleTooltips = [];
-  const circleRing = (center, radius) => {
-    const lon = center[0] * Math.PI / 180;
-    const lat = center[1] * Math.PI / 180;
-    const angular = radius / 6371008.8;
-    const points = [];
-    for (let i = 0; i <= 96; i++) {
-      const bearing = i * Math.PI * 2 / 96;
-      const latitude = Math.asin(Math.sin(lat) * Math.cos(angular) + Math.cos(lat) * Math.sin(angular) * Math.cos(bearing));
-      const longitude = lon + Math.atan2(Math.sin(bearing) * Math.sin(angular) * Math.cos(lat), Math.cos(angular) - Math.sin(lat) * Math.sin(latitude));
-      points.push(ol.proj.fromLonLat([longitude * 180 / Math.PI, latitude * 180 / Math.PI]));
-    }
-    return points;
-  };
   const cancelCirclePreview = () => {
     for (const feature of [circlePolygon, circleRadiusLine, circleCenterPoint]) if (feature) circleSource.removeFeature(feature);
     if (circleTooltip) { map.removeOverlay(circleTooltip); circleTooltips.splice(circleTooltips.indexOf(circleTooltip), 1); }
@@ -710,9 +656,9 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     if (!circleCenter) return 0;
     const radius = ol.sphere.getDistance(circleCenterLonLat, ol.proj.toLonLat(coordinate));
     if (!Number.isFinite(radius) || radius <= 0) return 0;
-    circlePolygon.getGeometry().setCoordinates([circleRing(circleCenterLonLat, radius)]);
+    circlePolygon.getGeometry().setCoordinates([circleRing(ol, circleCenterLonLat, radius)]);
     circleRadiusLine.getGeometry().setCoordinates([circleCenter, coordinate]);
-    circleTooltip.getElement().textContent = formatLength(radius);
+    circleTooltip.getElement().textContent = formatDistance(radius);
     circleTooltip.setPosition(coordinate);
     return radius;
   };

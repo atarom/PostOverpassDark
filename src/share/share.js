@@ -1,5 +1,5 @@
 import { PUBLIC_SERVERS, DEFAULT_ENDPOINT } from "../core/servers.js";
-import { DEFAULT_HEAT } from "../core/utils.js";
+import { DEFAULT_HEAT, loadStylesheet } from "../core/utils.js";
 import { encodeIdLists, decodeIdLists } from "./ids-codec.js";
 const PALETTES = ["default", "warm", "cool", "fire"];
 const HEAT_FIELDS = [["intensity", 20], ["radius", 20], ["opacity", 100], ["weight", 10]];
@@ -209,10 +209,7 @@ export const sharedFragment = () => location.hash.startsWith("#s=") ? location.h
 export const createShareComparison = (onSelect) => {
   const result = document.getElementById("shareMaxResult");
   if (!document.getElementById("shareDialog") || !result) throw Error("No se pudo iniciar la comparativa de compresión");
-  const stylesheet = document.createElement("link");
-  stylesheet.rel = "stylesheet";
-  stylesheet.href = new URL("./share-choice.css", import.meta.url).href;
-  document.head.append(stylesheet);
+  loadStylesheet(new URL("./share-choice.css", import.meta.url).href);
   const section = document.createElement("section");
   section.className = "share-comparison";
   section.setAttribute("aria-labelledby", "shareComparisonTitle");

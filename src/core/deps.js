@@ -1,10 +1,8 @@
+import { loadStylesheet } from "./utils.js";
 import { createDrawingEditor } from "../map/drawing-editor.js";
 import { createEliBasemaps } from "../map/eli-basemaps.js";
 import { installQLeverUI } from "../query/qlever-ui.js";
-const searchStylesheet = document.createElement("link");
-searchStylesheet.rel = "stylesheet";
-searchStylesheet.href = new URL("../query/codemirror-search.css", import.meta.url).href;
-document.head.append(searchStylesheet);
+loadStylesheet(new URL("../query/codemirror-search.css", import.meta.url).href);
 const loadOl = async () => {
   if (window.ol?.layer?.WebGLVector) return window.ol;
   try {

@@ -48,3 +48,20 @@ export const bindResizeKeys = (node, { bounds, move, save, vertical = false, ena
     save();
   });
 };
+export const loadStylesheet = (url) => {
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.href = url;
+  document.head.append(link);
+};
+export const downloadBlob = (blob, filename, delay) => {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.style.display = "none";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), delay);
+};

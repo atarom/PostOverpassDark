@@ -1,7 +1,5 @@
-const stylesheet = document.createElement("link");
-stylesheet.rel = "stylesheet";
-stylesheet.href = new URL("./purge-controls.css", import.meta.url).href;
-document.head.append(stylesheet);
+import { loadStylesheet } from "../core/utils.js";
+loadStylesheet(new URL("./purge-controls.css", import.meta.url).href);
 export const purgeIcon = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.2"/><path d="m9 9 6 6m0-6-6 6"/></svg>';
 export const createKeyPurge = ({ select, onPurge }) => {
   const trigger = document.createElement("button");

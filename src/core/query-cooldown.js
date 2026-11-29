@@ -1,3 +1,4 @@
+import { loadStylesheet } from "./utils.js";
 export const createQueryCooldown = ({ editor, endpoint, map, ol, button, isBusy }) => {
   const duration = 60000;
   let previous = "";
@@ -58,9 +59,6 @@ export const createQueryCooldown = ({ editor, endpoint, map, ol, button, isBusy 
   };
   map.on("moveend", sync);
   map.on("change:size", sync);
-  const link = document.createElement("link");
-  link.rel = "stylesheet";
-  link.href = new URL("../ui/query-cooldown.css", import.meta.url).href;
-  document.head.append(link);
+  loadStylesheet(new URL("../ui/query-cooldown.css", import.meta.url).href);
   return { sync, locked, start, rebaseAfterFit };
 };

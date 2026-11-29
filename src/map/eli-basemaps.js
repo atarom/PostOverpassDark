@@ -1,3 +1,4 @@
+import { loadStylesheet } from "../core/utils.js";
 const INDEX_URL = "https://osmlab.github.io/editor-layer-index/imagery.geojson";
 const FAVORITES_KEY = "postoverpassdark:eli:favorites";
 const ADJUSTMENTS_KEY = "postoverpassdark:eli:adjustments";
@@ -67,10 +68,7 @@ const createImagerySource = (ol, entry) => {
 export const createEliBasemaps = ({ ol, map }) => {
   const zoom = map.getTargetElement().querySelector(".ol-zoom");
   if (!zoom || zoom.querySelector(".pod-eli-toggle")) return;
-  const css = document.createElement("link");
-  css.rel = "stylesheet";
-  css.href = new URL("./eli-basemaps.css", import.meta.url).href;
-  document.head.append(css);
+  loadStylesheet(new URL("./eli-basemaps.css", import.meta.url).href);
   const button = document.createElement("button");
   button.type = "button";
   button.className = "pod-eli-toggle";

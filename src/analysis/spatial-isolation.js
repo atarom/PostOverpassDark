@@ -1,8 +1,6 @@
+import { loadStylesheet } from "../core/utils.js";
 import { createNumericHistogram } from "./numeric-histogram.js";
-const stylesheet = document.createElement("link");
-stylesheet.rel = "stylesheet";
-stylesheet.href = new URL("./spatial-isolation.css", import.meta.url).href;
-document.head.append(stylesheet);
+loadStylesheet(new URL("./spatial-isolation.css", import.meta.url).href);
 const format = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 2 });
 const valid = (point) => Array.isArray(point) && point.length >= 2 && Number.isFinite(point[0]) && Number.isFinite(point[1]) && Math.abs(point[1]) <= 90 && Math.abs(point[0]) <= 180;
 const segmentLength = (a, b) => Math.hypot((b[0] - a[0]) * Math.cos((a[1] + b[1]) * Math.PI / 360), b[1] - a[1]);

@@ -1,7 +1,5 @@
-const stylesheet = document.createElement("link");
-stylesheet.rel = "stylesheet";
-stylesheet.href = new URL("./numeric-histogram.css", import.meta.url).href;
-document.head.append(stylesheet);
+import { loadStylesheet } from "../core/utils.js";
+loadStylesheet(new URL("./numeric-histogram.css", import.meta.url).href);
 const BIN_COUNT = 48;
 const format = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 8 });
 const limit = (value, min, max) => Math.min(max, Math.max(min, value));

@@ -1,3 +1,4 @@
+import { loadStylesheet } from "../core/utils.js";
 const ORIGIN = location.origin;
 const READY = "pod-idstopod-ready";
 const DATA = "pod-idstopod-data";
@@ -14,10 +15,7 @@ const buildIdsToPodQuery = ({ groups, count }) => {
   return { query: `[out:json][timeout:180][maxsize:16Mi];\n(\n${lines.join("\n")}\n);\nout center;`, count };
 };
 export const createIdsToPod = ({ anchor, getIds, getPosition, receive }) => {
-  const stylesheet = document.createElement("link");
-  stylesheet.rel = "stylesheet";
-  stylesheet.href = new URL("./ids-to-pod.css", import.meta.url).href;
-  document.head.append(stylesheet);
+  loadStylesheet(new URL("./ids-to-pod.css", import.meta.url).href);
   const button = document.createElement("button");
   button.id = "idsToPod";
   button.className = "action-button ids-to-pod";

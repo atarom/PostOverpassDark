@@ -1,8 +1,6 @@
+import { loadStylesheet, downloadBlob } from "../core/utils.js";
 import { originalPostpassGeoJSON } from "../query/response.js";
-const stylesheet = document.createElement("link");
-stylesheet.rel = "stylesheet";
-stylesheet.href = new URL("./data-viewer.css", import.meta.url).href;
-document.head.append(stylesheet);
+loadStylesheet(new URL("./data-viewer.css", import.meta.url).href);
 const PAGE_SIZE = 51200;
 const FEATURES_PER_PAGE = 10;
 const yieldTask = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -252,15 +250,7 @@ export const createDataViewer = ({ data, dataView, dataOutput, copyButton, getGe
     if (!available(key)) return;
     const blob = await blobFor(job, key);
     if (job.abort.signal.aborted) return;
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = filename(key);
-    link.style.display = "none";
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
+    downloadBlob(blob, filename(key), 30000);
     feedback("Descarga preparada.");
   });
   const resetPreview = (key) => {

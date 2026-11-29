@@ -1,10 +1,8 @@
+import { loadStylesheet } from "../core/utils.js";
 const displayValue = (value) => String(value || "(vacío)").replace(/[\r\n]+/g, " ");
 const markdownCell = (value) => displayValue(value).replace(/\|/g, "\\|");
 export const createValueCopier = ({ label, getContext }) => {
-  const css = document.createElement("link");
-  css.rel = "stylesheet";
-  css.href = new URL("./copy-values.css", import.meta.url).href;
-  document.head.append(css);
+  loadStylesheet(new URL("./copy-values.css", import.meta.url).href);
   const header = document.createElement("div");
   header.className = "analysis-values-heading";
   label.replaceWith(header);

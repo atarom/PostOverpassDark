@@ -1,7 +1,5 @@
-const stylesheet = document.createElement("link");
-stylesheet.rel = "stylesheet";
-stylesheet.href = new URL("./outlier-analysis.css", import.meta.url).href;
-document.head.append(stylesheet);
+import { loadStylesheet } from "../core/utils.js";
+loadStylesheet(new URL("./outlier-analysis.css", import.meta.url).href);
 const format = new Intl.NumberFormat("es-ES");
 const percent = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 2 });
 const quantile = (sorted, p) => {
