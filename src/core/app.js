@@ -4,7 +4,7 @@ import { createQueryCooldown } from "./query-cooldown.js";
 import { storage } from "./storage.js";
 import { createOverpassRequester } from "../query/overpass-de-request.js";
 import { createSimpleEditor, buildSimpleQuery, buildSimpleTemplate } from "../query/simple-query.js";
-import { createSimpleAreaInput, createSimpleAreaResolver, applySimpleArea } from "../query/simple-area.js";
+import { createSimpleAreaInput, applySimpleArea } from "../query/simple-area.js";
 import { QLEVER_ENDPOINT } from "./servers.js";
 import { createEditor } from "../query/editor.js";
 import { createQueryPreparer, isPostpassTextOnly, freezeSpatial } from "../query/query.js";
@@ -99,10 +99,9 @@ const initializeApp = (deps) => {
   const simpleEditor = createSimpleEditor({ deps, parent: $("simpleQuery"), onChange: () => cooldown?.sync(), onActivate: () => setQueryMode("simple") });
   const simpleArea = createSimpleAreaInput({ parent: $("simpleQueryRow"), onActivate: () => setQueryMode("simple"), onChange: () => cooldown?.sync() });
   const getSimpleArea = () => simpleArea.value.trim();
-  const resolveSimpleArea = createSimpleAreaResolver({ storage });
-  const namedSimpleQuery = async (text, engine, name, signal, log) => {
+  const namedSimpleQuery = async (text, engine, name, signal, log = () => {}) => {
     const template = buildSimpleTemplate(text, engine);
-    return applySimpleArea(template, engine, await resolveSimpleArea(name, signal, log));
+    return applySimpleArea(template, engine, await preparer.relationId(name, signal, log));
   };
   const getActiveQuery = () => queryMode === "simple" ? simpleEditor.getQuery() : editor.getQuery();
   $("simpleQueryLabel").addEventListener("click", () => { setQueryMode("simple"); simpleEditor.focus(); });

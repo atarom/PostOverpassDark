@@ -62,7 +62,7 @@ const readTags = (row, tags, geometryKey, refKey) => {
     addValue(tags, key, binding.value);
   }
 };
-export const sparqlToGeoJSON = (data, ol, signal) => {
+const sparqlToGeoJSON = (data, ol, signal) => {
   if (!Array.isArray(data?.results?.bindings) || !Array.isArray(data?.head?.vars)) throw Error("QLever: respuesta SPARQL JSON inválida. Para ASK o consultas sin geometría añade # POD:TABLE al principio.");
   const rows = data.results.bindings;
   const wkt = new ol.format.WKT();

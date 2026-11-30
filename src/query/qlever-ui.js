@@ -1,6 +1,6 @@
 import { QLEVER_ENDPOINT } from "../core/servers.js";
 import { POSTPASS_PRESETS } from "./presets-postpass.js";
-export const QLEVER_PRESETS = [
+const QLEVER_PRESETS = [
   { title: "Elementos con automatic=* en España", description: "Elementos contenidos en la relación administrativa de España (1311341), con geometría y etiquetas OSM disponibles. Sin límite de resultados.", query: `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
 PREFIX geo: <http://www.opengis.net/ont/geosparql#>
 PREFIX ogc: <http://www.opengis.net/rdf#>

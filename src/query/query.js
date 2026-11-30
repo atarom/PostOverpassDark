@@ -1,7 +1,6 @@
 import { searchAreaFilter } from "./simple-query.js";
 import { polygonQL, polygonSQL } from "../map/query-polygon.js";
 import { bboxBounds, visibleBBox } from "../map/query-bbox.js";
-import { abortError } from "../core/utils.js";
 import { isQLeverSelected, isQLeverTable, prepareQLever } from "./qlever.js";
 const postpassSegments = (input) => {
   const parts = [];
@@ -118,60 +117,59 @@ export const freezeSpatial = (input,engine,bounds,polygon = null,preserveBBox = 
 };
 export const isPostpassTextOnly = (input) => isQLeverSelected() ? isQLeverTable(input) : postpassSegments(input).some((part) => part.code && /\{\{\s*data\s*:\s*sql\s*,[^{}]*\bgeojson\s*=\s*false\b[^{}]*\}\}/i.test(part.text));
 export const createQueryPreparer = ({ map, storage, areaStoreKey, log, getCustomBBox = () => null, getPolygon = () => null, isWorld = () => false }) => {
-  let areaCache = {};
+  let areaCache = Object.create(null);
   try {
     const saved = JSON.parse(storage.getItem(areaStoreKey) || "{}");
-    if (saved && typeof saved === "object" && !Array.isArray(saved)) areaCache = saved;
+    if (saved && typeof saved === "object" && !Array.isArray(saved)) areaCache = Object.assign(Object.create(null), saved);
   } catch {}
-  let lastNominatim = 0;
-  const waitNominatim = (signal) => {
-    const ms = Math.max(0, 1000 - (Date.now() - lastNominatim));
-    if (!ms) return Promise.resolve();
-    return new Promise((resolve, reject) => {
-      const id = setTimeout(resolve, ms);
-      signal?.addEventListener("abort", () => {
-        clearTimeout(id);
-        reject(signal.reason || abortError("Proceso cancelado"));
-      }, { once: true });
-    });
-  };
-  const areaId = async (name, signal) => {
-    const key = name.trim().toLocaleLowerCase();
-    if (Number.isSafeInteger(areaCache[key]) && areaCache[key] > 3600000000) {
-      log("geocodeArea desde caché: " + name);
-      return +areaCache[key];
-    }
-    log("Resolviendo geocodeArea: " + name);
-    await waitNominatim(signal);
-    let list;
-    try {
-      lastNominatim = Date.now();
-      const response = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=10&q=${encodeURIComponent(name)}`, { signal });
-      if (!response.ok) throw Error();
-      list = await response.json();
-    } catch (error) {
-      if (error.name === "AbortError") throw error;
-      throw Error("Respuesta inválida de Nominatim para: " + name);
-    }
-    const item = Array.isArray(list) && list.find((entry) => entry.osm_type === "relation" && Number.isSafeInteger(Number(entry.osm_id)) && Number(entry.osm_id) > 0);
-    if (!item) throw Error("Sin relación OSM utilizable como geocodeArea: " + name);
-    const id = 3600000000 + Number(item.osm_id);
-    areaCache[key] = id;
-    storage.setItem(areaStoreKey, JSON.stringify(areaCache));
-    log("Área resuelta: " + (item.display_name || name));
-    return id;
-  };
-  const relationId = async (name, signal) => {
+  let lastNominatim = -Infinity;
+  const validId = (id) => Number.isSafeInteger(id) && id > 0 && id <= Number.MAX_SAFE_INTEGER - 3600000000;
+  const waitNominatim = (ms, signal) => new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
+    const abort = () => { clearTimeout(timer); reject(signal.reason); };
+    const timer = setTimeout(() => { signal?.removeEventListener("abort", abort); resolve(); }, ms);
+    signal?.addEventListener("abort", abort, { once: true });
+  });
+  const relationId = async (name, signal, report = log) => {
+    signal?.throwIfAborted();
     const input = name.trim();
+    if (!input) throw Error("Escribe una zona geográfica");
     const direct = input.match(/^(?:(?:relation\s*[/\s:]\s*|R\s*))?(\d+)$/i);
     if (direct) {
       const id = Number(direct[1]);
-      if (!Number.isSafeInteger(id) || id < 1) throw Error("ID de relación OSM no válido: " + input);
-      log("Relación OSM por ID: " + id);
+      if (!validId(id)) throw Error("ID de relación OSM no válido: " + input);
+      report("Relación OSM por ID: " + id);
       return id;
     }
-    const id = await areaId(input, signal) - 3600000000;
-    if (!Number.isSafeInteger(id) || id < 1) throw Error("ID de relación OSM no válido para: " + input);
+    const key = input.toLocaleLowerCase();
+    const cached = areaCache[key];
+    if (Number.isSafeInteger(cached) && validId(cached - 3600000000)) {
+      report("geocodeArea desde caché: " + input);
+      return cached - 3600000000;
+    }
+    report("Resolviendo geocodeArea: " + input);
+    while (Date.now() - lastNominatim < 1000) await waitNominatim(1000 - (Date.now() - lastNominatim), signal);
+    signal?.throwIfAborted();
+    const params = new URLSearchParams({ format: "json", limit: "10", q: input });
+    let list;
+    try {
+      lastNominatim = Date.now();
+      const timeout = AbortSignal.timeout(20000);
+      const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+      if (!response.ok) throw Error(`HTTP ${response.status}`);
+      list = await response.json();
+      if (!Array.isArray(list)) throw Error("Formato de respuesta no válido");
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw Error(`Respuesta inválida de Nominatim para: ${input} (${error.message || error})`);
+    }
+    signal?.throwIfAborted();
+    const item = list.find((entry) => entry?.osm_type === "relation" && validId(Number(entry.osm_id)));
+    if (!item) throw Error("Sin relación OSM utilizable como geocodeArea: " + input);
+    const id = Number(item.osm_id);
+    areaCache[key] = 3600000000 + id;
+    try { storage.setItem(areaStoreKey, JSON.stringify(areaCache)); } catch {}
+    report("Área resuelta: " + (item.display_name || input));
     return id;
   };
   const turboDate = (spec) => {
@@ -210,5 +208,5 @@ export const createQueryPreparer = ({ map, storage, areaStoreKey, log, getCustom
     }
     return parts.map((part) => part.text).join("").trim();
   };
-  return { prep: (text, signal, engine) => engine === "postpass" && isQLeverSelected() ? Promise.resolve(freezeSpatial(text,"qlever",mapBounds(),getPolygon(),false,isWorld())) : engine === "postpass" ? prepPostpass(text, signal) : prepOverpass(text, signal) };
+  return { relationId, prep: (text, signal, engine) => engine === "postpass" && isQLeverSelected() ? Promise.resolve(freezeSpatial(text,"qlever",mapBounds(),getPolygon(),false,isWorld())) : engine === "postpass" ? prepPostpass(text, signal) : prepOverpass(text, signal) };
 };

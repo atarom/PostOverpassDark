@@ -4,7 +4,7 @@ const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:
 const formatDate = new Intl.DateTimeFormat("es-ES", { timeZone: "UTC", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
 let cached = null;
 let pending = null;
-export const parseQLeverTimestamp = (data) => {
+const parseQLeverTimestamp = (data) => {
   const value = data?.results?.bindings?.[0]?.lastUpdate?.value;
   if (typeof value !== "string" || !DATE_TIME.test(value)) return null;
   const time = Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? value : value + "Z");
