@@ -171,7 +171,7 @@ export const encodeShareContext = (state, signal) => new Promise((resolve, rejec
   worker.onmessage = ({ data: response }) => {
     if (response?.error) return finish(Error(response.error));
     const bytes = response?.bytes;
-    if (!(bytes instanceof Uint8Array) || ![1, 2, 3].includes(bytes[0])) return finish(Error("Respuesta inválida del compresor"));
+    if (!(bytes instanceof Uint8Array) || ![4, 5, 6].includes(bytes[0])) return finish(Error("Respuesta inválida del compresor"));
     finish(null, [{ name: "POD-Context", encoded: `p${toBase64(bytes)}`, compressedBytes: bytes.length }]);
   };
   signal?.addEventListener("abort", cancel, { once: true });
@@ -187,12 +187,12 @@ export const decodeShare = async (value) => {
     bytes = await transform(bytes, new DecompressionStream("deflate-raw"));
   } else if (match[1] === "p") {
     const kind = bytes[0];
-    if (![1, 2, 3].includes(kind)) throw Error("Formato POD-Context desconocido");
-    if (kind === 2 || kind === 3) {
+    if (![4, 5, 6].includes(kind)) throw Error("Formato POD-Context desconocido");
+    if (kind === 5 || kind === 6) {
       const { decodeText } = await import("./pod-text.js");
       bytes = await decodeText(bytes, kind);
     }
-    if (kind === 1 || kind === 3) {
+    if (kind === 4 || kind === 6) {
       const { decodeContextIds } = await import("./pod-context.js");
       bytes = decodeIdLists(decodeContextIds(bytes));
     }
