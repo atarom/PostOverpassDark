@@ -1,7 +1,7 @@
 .share-comparison-bars { display: flex; flex-direction: column; align-items: stretch; gap: 5px; margin-top: 12px; padding: 0; overflow: visible; }
 .share-comparison-bars:empty::after { content: "Preparando comparativa…"; color: var(--m); font-size: 12px; padding: 12px 0; }
 .share-comparison-method { appearance: none; display: grid; grid-template-columns: minmax(105px,120px) minmax(0,1fr) auto; grid-template-rows: 18px 17px; align-items: center; gap: 2px 11px; min-width: 0; min-height: 52px; margin: 0; padding: 7px 10px; border: 1px solid var(--b); border-radius: 5px; background: var(--p); font: inherit; text-align: left; }
-.share-comparison-method:not(:disabled):hover { border-color: var(--b2); background: #1c3024; }
+button.share-comparison-method:not(:disabled):hover { border-color: var(--b2); background: #1c3024; }
 .share-comparison-method:focus-visible { outline: 2px solid var(--a); outline-offset: 1px; }
 .share-comparison-method.is-selected { border-color: var(--a); background: #213729; }
 .share-comparison-method.is-selected .share-comparison-name { color: var(--a); }
@@ -13,6 +13,17 @@
 .share-comparison-delta { grid-column: 2/4; grid-row: 2; min-height: 0; color: var(--m); font-size: 11px; line-height: 1.3; text-align: right; white-space: nowrap; }
 .share-comparison-method.is-selected .share-comparison-value, .share-comparison-method.is-selected .share-comparison-delta { color: var(--a); }
 .share-comparison .share-max-result { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.share-comparison-pending { cursor: default; }
+.share-comparison-pending .share-comparison-bar { width: 0; }
+.share-comparison-pending.is-running .share-comparison-bar { width: 35%; background: var(--a); animation: share-context-progress 1.3s ease-in-out infinite alternate; transition: none; }
+.share-comparison-pending.is-running .share-comparison-value { color: var(--a); font-variant-numeric: tabular-nums; }
+@keyframes share-context-progress {
+  from { transform: translateX(0); }
+  to { transform: translateX(185%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .share-comparison-pending.is-running .share-comparison-bar { animation: none; width: 100%; opacity: .6; }
+}
 @media (max-width:420px) {
   .share-comparison { padding: 10px; }
   .share-comparison-status { width: 100%; max-width: none; margin-left: 0; text-align: left; }

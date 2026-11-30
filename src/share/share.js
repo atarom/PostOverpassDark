@@ -245,6 +245,25 @@ export const createShareComparison = (onSelect) => {
   let selected = null;
   let manual = false;
   let plain = null;
+  let contextStart = null;
+  let contextTimer = null;
+  let contextClock = null;
+  const updateClock = () => {
+    if (contextStart !== null && contextClock) contextClock.textContent = `${((performance.now() - contextStart) / 1000).toLocaleString("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
+  };
+  const stopContext = () => {
+    clearInterval(contextTimer);
+    contextTimer = null;
+    contextStart = null;
+    contextClock?.closest(".share-comparison-pending")?.classList.remove("is-running");
+    contextClock = null;
+  };
+  const startContext = () => {
+    stopContext();
+    contextStart = performance.now();
+    render();
+    contextTimer = setInterval(updateClock, 100);
+  };
   const render = () => {
     const ordered = names.map((name) => ({ name, ...methods.get(name) })).filter((method) => method.encoded).sort((a, b) => a.encoded.length - b.encoded.length);
     const best = ordered[0];
@@ -277,15 +296,44 @@ export const createShareComparison = (onSelect) => {
       item.append(value, track, name, delta);
       return item;
     }));
+    contextClock = null;
+    const context = methods.get("POD-Context");
+    if (!context?.encoded) {
+      const pending = !context;
+      const running = pending && contextStart !== null;
+      const item = document.createElement("div");
+      item.className = "share-comparison-method share-comparison-pending" + (running ? " is-running" : "");
+      const name = document.createElement("span");
+      name.className = "share-comparison-name";
+      name.textContent = "POD-Context";
+      const value = document.createElement("strong");
+      value.className = "share-comparison-value";
+      value.textContent = "—";
+      if (running) {
+        contextClock = value;
+        updateClock();
+      }
+      const track = document.createElement("div");
+      track.className = "share-comparison-track";
+      track.setAttribute("role", "presentation");
+      const bar = document.createElement("div");
+      bar.className = "share-comparison-bar";
+      track.append(bar);
+      const delta = document.createElement("small");
+      delta.className = "share-comparison-delta";
+      delta.textContent = running ? "Comprimiendo…" : pending ? "Preparando…" : context.status;
+      item.append(value, track, name, delta);
+      bars.append(item);
+    }
     if (focused) [...bars.children].find((item) => item.dataset.method === focused)?.focus({ preventScroll: true });
     const waiting = advanced.some((name) => !methods.get(name));
-    status.textContent = plain === null ? "Preparando enlace…" : waiting ? "Calculando variantes…" : selected ? `${manual ? "Elegido" : "Automático"}: ${selected}` : "Sin resultados";
+    status.textContent = plain === null ? "Preparando enlace…" : waiting ? "Calculando POD-Context…" : selected ? `${manual ? "Elegido" : "Automático"}: ${selected}` : "Sin resultados";
     for (const name of advanced) if (extra[name]) {
       const method = methods.get(name);
       extra[name].textContent = method?.encoded ? `${numbers.format(method.encoded.length)} caracteres` : method?.status || "Calculando…";
     }
   };
-  const reset = () => { methods.clear(); plain = null; selected = null; manual = false; result.textContent = ""; render(); };
+  const reset = () => { stopContext(); methods.clear(); plain = null; selected = null; manual = false; result.textContent = ""; render(); };
   const setNative = (info) => {
     plain = info.directChars;
     for (const candidate of info.candidates) methods.set(candidate.name, candidate);
@@ -293,16 +341,18 @@ export const createShareComparison = (onSelect) => {
     render();
   };
   const setResults = (group, candidates) => {
+    if (group === "POD-Context") stopContext();
     const groupNames = [group];
     for (const name of groupNames) methods.set(name, candidates.find((candidate) => candidate.name === name) || { status: "No aplicable" });
     render();
   };
   const setFailure = (group) => {
+    if (!group || group === "POD-Context") stopContext();
     const groupNames = group ? [group] : advanced;
     for (const name of groupNames) methods.set(name, { status: "No disponible" });
     render();
   };
   const setSelected = (name, isManual) => { selected = name; manual = isManual; render(); };
   render();
-  return { reset, setNative, setResults, setFailure, setSelected };
+  return { reset, setNative, setResults, setFailure, setSelected, startContext, stopContext };
 };

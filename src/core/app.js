@@ -187,6 +187,7 @@ const initializeApp = (deps) => {
   const stopMaximum = () => {
     maximumController?.abort();
     maximumController = null;
+    comparison.stopContext();
   };
   const shareStatus = (value, error = false) => {
     shareMessage.textContent = value;
@@ -292,6 +293,7 @@ const initializeApp = (deps) => {
     maximumController = controller;
     const isCurrent = () => revision === shareRevision && shareDialog.open && !controller.signal.aborted;
     shareMaxResult.textContent = "Calculando POD-Context…";
+    comparison.startContext();
     try {
       const start = performance.now();
       const candidates = await encodeShareContext(state, controller.signal);
