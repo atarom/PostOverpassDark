@@ -1,7 +1,7 @@
 import { searchAreaFilter } from "./simple-query.js";
 import { polygonQL, polygonSQL } from "../map/query-polygon.js";
 import { bboxBounds, visibleBBox } from "../map/query-bbox.js";
-import { isQLeverSelected, isQLeverTable, prepareQLever } from "./qlever.js";
+import { isQLeverSelected, isQLeverTable, prepareQLever, resolveQLeverAreas } from "./qlever.js";
 const postpassSegments = (input) => {
   const parts = [];
   let start = 0;
@@ -208,5 +208,5 @@ export const createQueryPreparer = ({ map, storage, areaStoreKey, log, getCustom
     }
     return parts.map((part) => part.text).join("").trim();
   };
-  return { relationId, prep: (text, signal, engine) => engine === "postpass" && isQLeverSelected() ? Promise.resolve(freezeSpatial(text,"qlever",mapBounds(),getPolygon(),false,isWorld())) : engine === "postpass" ? prepPostpass(text, signal) : prepOverpass(text, signal) };
+  return { relationId, prep: (text, signal, engine) => engine === "postpass" && isQLeverSelected() ? resolveQLeverAreas(freezeSpatial(text,"qlever",mapBounds(),getPolygon(),false,isWorld()), relationId, signal) : engine === "postpass" ? prepPostpass(text, signal) : prepOverpass(text, signal) };
 };

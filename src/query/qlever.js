@@ -136,9 +136,18 @@ export const bboxLiteral = (bounds) => {
   }
   return `"${shape}"^^<${GEO}>`;
 };
+const sparqlTokens = /"""(?:\\[\s\S]|(?!""")[\s\S])*?"""|'''(?:\\[\s\S]|(?!''')[\s\S])*?'''|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|<[^<>\s"{}|^`\\]*>|#[^\r\n]*|(?:\n[ \t]*)?\{\{\s*pod:searchArea\s*\}\}|\{\{\s*(?:bbox|polygon)\s*\}\}|\{\{\s*geocodeArea\s*:\s*([^{}]+?)\s*\}\}/gi;
+export const resolveQLeverAreas = async (query, relationId, signal) => {
+  let output = "", offset = 0;
+  for (const match of query.matchAll(sparqlTokens)) {
+    if (match[1] === undefined) continue;
+    output += query.slice(offset, match.index) + `<https://www.openstreetmap.org/relation/${await relationId(match[1], signal)}>`;
+    offset = match.index + match[0].length;
+  }
+  return output + query.slice(offset);
+};
 export const prepareQLever = (query, getBounds, getPolygon = () => null, preserveBBox = false, resolveArea = null) => {
-  const tokens = /"""(?:\\[\s\S]|(?!""")[\s\S])*?"""|'''(?:\\[\s\S]|(?!''')[\s\S])*?'''|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|<[^<>\s"{}|^`\\]*>|#[^\r\n]*|(?:\n[ \t]*)?\{\{\s*pod:searchArea\s*\}\}|\{\{\s*(?:bbox|polygon)\s*\}\}/gi;
-  return query.replace(tokens, (token) => {
+  return query.replace(sparqlTokens, (token) => {
     if (/^\{\{\s*pod:searchArea\s*\}\}$/i.test(token.trim())) {
       if (!resolveArea) throw Error("Ámbito de búsqueda no disponible");
       const filter = resolveArea();
