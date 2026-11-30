@@ -69,7 +69,8 @@ export const encodeIdLists = (data, query) => {
     const start = match.index + match[0].indexOf(source);
     const end = start + source.length;
     if (query.slice(start, end) !== source) continue;
-    groups.push({ start, end, values: [...new Set(values)].sort((a, b) => a - b) });
+    if (values.some((value, index) => index > 0 && value <= values[index - 1]) || source !== values.join(",")) continue;
+    groups.push({ start, end, values });
   }
   if (!groups.length) return null;
   const output = [];

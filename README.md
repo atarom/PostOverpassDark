@@ -40,7 +40,7 @@
 
 - Acceso directo desde los popups a OpenStreetMap, iD, Rapid, Level0 y JOSM.
 - Envío a JOSM mediante Remote Control, exportación de identificadores OSM y apertura de resultados en otra pestaña mediante IDsToPOD.
-- Enlaces compartidos autocontenidos con compresión DEFLATE y Brotli 11, selección automática del formato más compacto y optimización de identificadores OSM mediante Delta/Varint.
+- Enlaces compartidos autocontenidos con selección automática del formato más compacto entre Directo, DEFLATE y POD-Context, un compresor propio con codificación adaptativa de identificadores OSM, diccionario de consultas SQL y Overpass, compresión contextual y de repeticiones, sin dependencias externas adicionales y con verificación de integridad.
 
 ## Tecnologías y datos
 
@@ -55,4 +55,3 @@ Aplicación web estática en JavaScript con módulos ES y Web Workers, sin proce
 - [osm2geojson-lite](https://github.com/tibetty/osm2geojson-lite) — conversión de respuestas OSM a GeoJSON.
 - [Nominatim](https://nominatim.org/) — resolución de áreas para `{{geocodeArea:...}}`.
 - [Tag2Link](https://github.com/JOSM/tag2link) — plantillas de enlaces para etiquetas OSM ([claves disponibles](https://taginfo.openstreetmap.org/projects/tag2link#tags)).
-- [Brotli](https://github.com/google/brotli) — compresión de enlaces compartidos.

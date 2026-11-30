@@ -17,7 +17,7 @@ import { createResultsList } from "../ui/results-list.js";
 import { createJosmExporter } from "../export/josm-export.js";
 import { createIdsToPod } from "../export/ids-to-pod.js";
 import { collectOsmIds, getIdentifier } from "../export/osm-identifiers.js";
-import { encodeShare, encodeShareDetailed, encodeShareDeflateIds, encodeShareBrotli, decodeShare, sharedFragment, createShareComparison } from "../share/share.js";
+import { encodeShare, encodeShareDetailed, encodeShareContext, decodeShare, sharedFragment, createShareComparison } from "../share/share.js";
 import { $, esc, abortError, bindResize, bindResizeKeys, loadStylesheet } from "./utils.js";
 import { OVERPASS_PRESETS } from "../query/presets-overpass.js";
 import { POSTPASS_PRESETS } from "../query/presets-postpass.js";
@@ -290,27 +290,21 @@ const initializeApp = (deps) => {
     stopMaximum();
     const controller = new AbortController();
     maximumController = controller;
-    const results = {};
-    const tasks = [["DEFLATE + IDs", encodeShareDeflateIds], ["Brotli", encodeShareBrotli]];
     const isCurrent = () => revision === shareRevision && shareDialog.open && !controller.signal.aborted;
-    shareMaxResult.textContent = "Probando compresión normal y Delta/Varint…";
-    const run = async (group, encode) => {
-      try {
-        const start = performance.now();
-        const candidates = await encode(state, controller.signal);
-        if (!isCurrent()) return;
-        comparison.setResults(group, candidates);
-        registerShareCandidates(candidates);
-        const elapsed = ((performance.now() - start) / 1000).toFixed(1);
-        results[group] = `${group}: ${candidates.length ? candidates.map((item) => `${item.name} ${fmt(item.encoded.length)} car.`).join(" / ") : "No aplicable"} (${elapsed} s)`;
-      } catch (error) {
-        if (!isCurrent()) return;
-        comparison.setFailure(group);
-        results[group] = `${group} no disponible: ${error.message || error}`;
-      }
-      if (isCurrent()) shareMaxResult.textContent = tasks.filter(([name]) => results[name]).map(([name]) => results[name]).join(" · ");
-    };
-    await Promise.all(tasks.map(([group, encode]) => run(group, encode)));
+    shareMaxResult.textContent = "Calculando POD-Context…";
+    try {
+      const start = performance.now();
+      const candidates = await encodeShareContext(state, controller.signal);
+      if (!isCurrent()) return;
+      comparison.setResults("POD-Context", candidates);
+      registerShareCandidates(candidates);
+      const elapsed = ((performance.now() - start) / 1000).toFixed(1);
+      shareMaxResult.textContent = `POD-Context: ${fmt(candidates[0].encoded.length)} car. (${elapsed} s)`;
+    } catch (error) {
+      if (!isCurrent()) return;
+      comparison.setFailure("POD-Context");
+      shareMaxResult.textContent = `POD-Context no disponible: ${error.message || error}`;
+    }
     if (maximumController === controller) maximumController = null;
   };
   $("shareBtn").onclick = () => {

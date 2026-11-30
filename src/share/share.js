@@ -1,6 +1,6 @@
 import { PUBLIC_SERVERS, DEFAULT_ENDPOINT } from "../core/servers.js";
 import { DEFAULT_HEAT, loadStylesheet } from "../core/utils.js";
-import { encodeIdLists, decodeIdLists } from "./ids-codec.js";
+import { decodeIdLists } from "./ids-codec.js";
 const PALETTES = ["default", "warm", "cool", "fire"];
 const HEAT_FIELDS = [["intensity", 20], ["radius", 20], ["opacity", 100], ["weight", 10]];
 const encoder = new TextEncoder();
@@ -147,20 +147,11 @@ export const encodeShareDetailed = async (state) => {
   return { encoded, info: { rawBytes: bytes.length, directChars, compressionStatus, candidates } };
 };
 export const encodeShare = async (state) => (await encodeShareDetailed(state)).encoded;
-export const encodeShareDeflateIds = async (state, signal) => {
-  if (signal?.aborted) throw new DOMException("Compresión cancelada", "AbortError");
-  if (typeof CompressionStream !== "function" || typeof DecompressionStream !== "function") return [];
-  const packed = encodeIdLists(encodeData(state), state.query);
-  if (!packed) return [];
-  const compressed = await transform(packed, new CompressionStream("deflate-raw"));
-  if (signal?.aborted) throw new DOMException("Compresión cancelada", "AbortError");
-  return [{ name: "DEFLATE + IDs", encoded: `e${toBase64(compressed)}`, compressedBytes: compressed.length }];
-};
-const encodeWorker = (state, signal, file, options) => new Promise((resolve, reject) => {
+export const encodeShareContext = (state, signal) => new Promise((resolve, reject) => {
   if (signal?.aborted) return reject(new DOMException("Compresión cancelada", "AbortError"));
   if (typeof Worker !== "function") return reject(Error("Este navegador no permite ejecutar compresores en segundo plano"));
   const data = encodeData(state);
-  const worker = new Worker(new URL(file, import.meta.url), options);
+  const worker = new Worker(new URL("./context-worker.js", import.meta.url), { type: "module" });
   let finished = false;
   let timeout;
   const cleanup = () => {
@@ -179,29 +170,32 @@ const encodeWorker = (state, signal, file, options) => new Promise((resolve, rej
   worker.onerror = (event) => { event.preventDefault(); finish(Error("No se pudo cargar el compresor")); };
   worker.onmessage = ({ data: response }) => {
     if (response?.error) return finish(Error(response.error));
-    if (!Array.isArray(response?.variants) || !response.variants.length || response.variants.some((value) => !["c", "d"].includes(value.prefix) || !(value.bytes instanceof Uint8Array))) return finish(Error("Respuesta inválida del compresor"));
-    finish(null, response.variants.map((value) => ({ name: value.name, encoded: `${value.prefix}${toBase64(value.bytes)}`, compressedBytes: value.bytes.length })));
+    const bytes = response?.bytes;
+    if (!(bytes instanceof Uint8Array) || ![1, 2, 3].includes(bytes[0])) return finish(Error("Respuesta inválida del compresor"));
+    finish(null, [{ name: "POD-Context", encoded: `p${toBase64(bytes)}`, compressedBytes: bytes.length }]);
   };
   signal?.addEventListener("abort", cancel, { once: true });
   timeout = setTimeout(() => finish(Error("Se ha superado el límite de 120 segundos")), 120000);
   worker.postMessage({ data, query: state.query }, [data.buffer]);
 });
-export const encodeShareBrotli = (state, signal) => encodeWorker(state, signal, "./brotli-worker.js", { type: "module" });
-const decodeBrotli = async (bytes) => {
-  const { default: ready } = await import("https://cdn.jsdelivr.net/npm/brotli-wasm@3.0.1/index.web.js");
-  return (await ready).decompress(bytes);
-};
 export const decodeShare = async (value) => {
-  const match = String(value).match(/^([abcde])([A-Za-z0-9_-]+)$/);
+  const match = String(value).match(/^([abp])([A-Za-z0-9_-]+)$/);
   if (!match) throw Error("Formato de enlace compartido desconocido");
   let bytes = fromBase64(match[2]);
-  if (match[1] === "b" || match[1] === "e") {
+  if (match[1] === "b") {
     if (typeof DecompressionStream !== "function") throw Error("Este navegador no permite descomprimir el enlace");
     bytes = await transform(bytes, new DecompressionStream("deflate-raw"));
-    if (match[1] === "e") bytes = decodeIdLists(bytes);
-  } else if (match[1] === "c" || match[1] === "d") {
-    try { bytes = await decodeBrotli(bytes); } catch { throw Error("No se pudo descomprimir el enlace Brotli"); }
-    if (match[1] === "d") bytes = decodeIdLists(bytes);
+  } else if (match[1] === "p") {
+    const kind = bytes[0];
+    if (![1, 2, 3].includes(kind)) throw Error("Formato POD-Context desconocido");
+    if (kind === 2 || kind === 3) {
+      const { decodeText } = await import("./pod-text.js");
+      bytes = await decodeText(bytes, kind);
+    }
+    if (kind === 1 || kind === 3) {
+      const { decodeContextIds } = await import("./pod-context.js");
+      bytes = decodeIdLists(decodeContextIds(bytes));
+    }
   }
   return decodeData(bytes);
 };
@@ -233,7 +227,7 @@ export const createShareComparison = (onSelect) => {
   result.before(section);
   section.append(header, help, bars, result);
   const facts = document.getElementById("shareInfoMethod")?.closest("dl");
-  const names = ["Directo", "DEFLATE", "DEFLATE + IDs", "Brotli", "Brotli + IDs"];
+  const names = ["Directo", "DEFLATE", "POD-Context"];
   const advanced = names.slice(2);
   const extra = {};
   if (facts) for (const name of advanced) {
@@ -299,12 +293,12 @@ export const createShareComparison = (onSelect) => {
     render();
   };
   const setResults = (group, candidates) => {
-    const groupNames = group === "Brotli" ? [group, `${group} + IDs`] : [group];
+    const groupNames = [group];
     for (const name of groupNames) methods.set(name, candidates.find((candidate) => candidate.name === name) || { status: "No aplicable" });
     render();
   };
   const setFailure = (group) => {
-    const groupNames = group === "Brotli" ? [group, `${group} + IDs`] : group ? [group] : advanced;
+    const groupNames = group ? [group] : advanced;
     for (const name of groupNames) methods.set(name, { status: "No disponible" });
     render();
   };
