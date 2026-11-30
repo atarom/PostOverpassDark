@@ -151,7 +151,7 @@ export const encodeShareContext = (state, signal) => new Promise((resolve, rejec
   if (signal?.aborted) return reject(new DOMException("Compresión cancelada", "AbortError"));
   if (typeof Worker !== "function") return reject(Error("Este navegador no permite ejecutar compresores en segundo plano"));
   const data = encodeData(state);
-  const worker = new Worker(new URL("./context-worker.js?pod=adaptive", import.meta.url), { type: "module" });
+  const worker = new Worker(new URL("./share-worker.js", import.meta.url), { type: "module" });
   let finished = false;
   let timeout;
   const cleanup = () => {
@@ -190,11 +190,11 @@ export const decodeShare = async (value) => {
     const kind = bytes[0];
     if (![4, 5, 6].includes(kind)) throw Error("Formato POD-Context desconocido");
     if (kind === 5 || kind === 6) {
-      const { decodeText } = await import("./pod-text.js?pod=adaptive");
+      const { decodeText } = await import("./context-text.js");
       bytes = await decodeText(bytes, kind);
     }
     if (kind === 4 || kind === 6) {
-      const { decodeContextIds } = await import("./pod-context.js?pod=adaptive");
+      const { decodeContextIds } = await import("./context-ids.js");
       bytes = decodeIdLists(decodeContextIds(bytes));
     }
   }
