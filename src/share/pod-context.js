@@ -1,5 +1,4 @@
-import { Arithmetic, put, checksum } from "./arithmetic.js";
-const get=(a,p)=>{let x=0,m=1,b;do{b=a[p.i++];if(b===undefined)throw Error('Datos incompletos');x+=(b&127)*m;m*=128;if(!Number.isSafeInteger(x)||m>2**56)throw Error('Entero no válido')}while(b>=128);return x};
+import { Arithmetic, put, get, checksum } from "./arithmetic.js";
 const MODEL=4194304;
 const POW=Array.from({length:54},(_,i)=>2**i);
 const width=x=>x<=4294967295?32-Math.clz32(x):64-Math.clz32(Math.floor(x/4294967296));

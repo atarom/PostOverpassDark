@@ -7,4 +7,5 @@ bit(p,b=0){const split=this.lo+Math.floor((this.hi-this.lo+1)*p/4096);if(this.de
 finish(){this.pending++;this.emit(+(this.lo>=1073741824));if(this.n)this.a.push(this.byte*2**(8-this.n));return Uint8Array.from(this.a)}
 }
 export const put=(a,x)=>{while(x>=128){a.push(x%128+128);x=Math.floor(x/128)}a.push(x)};
+export const get=(a,p,max=8)=>{let x=0,m=1;for(let i=0;i<max;i++){const b=a[p.i++];if(b===undefined)throw Error('Datos incompletos');x+=(b&127)*m;if(!Number.isSafeInteger(x))throw Error('Entero no válido');if(b<128)return x;m*=128}throw Error('Longitud inválida')};
 export const checksum=bytes=>{let h=2166136261;for(const b of bytes)h=Math.imul(h^b,16777619)>>>0;return h};

@@ -1,6 +1,8 @@
+import { put, get } from "./arithmetic.js";
 const encoder = new TextEncoder();
 const LISTS = /\b(?:(?:node|way|rel|relation|nw|nr|wr|nwr)\s*\(\s*id\s*:\s*|(?:osm_id|id)\s+IN\s*\(\s*)([1-9]\d*(?:\s*,\s*[1-9]\d*){2,})\s*\)|\b(?:osm_id|id)\s*=\s*ANY\s*\(\s*ARRAY\s*\[\s*([1-9]\d*(?:\s*,\s*[1-9]\d*){2,})\s*\]\s*(?:::\s*(?:bigint|int8|integer|int4|int)\s*\[\s*\])?\s*\)/gi;
 const maskIgnored = (query) => {
+  if (!/["'$]|\/\/|--|\/\*/.test(query)) return query;
   const chars = query.split("");
   const blank = (start, end) => {
     for (let i = start; i < end; i++) if (query[i] !== "\n" && query[i] !== "\r") chars[i] = " ";
@@ -37,26 +39,6 @@ const maskIgnored = (query) => {
   }
   return chars.join("");
 };
-const putVar = (bytes, number) => {
-  while (number >= 128) {
-    bytes.push(number % 128 + 128);
-    number = Math.floor(number / 128);
-  }
-  bytes.push(number);
-};
-const getVar = (bytes, pos) => {
-  let value = 0;
-  let multiplier = 1;
-  for (let i = 0; i < 8; i++) {
-    if (pos.index >= bytes.length) throw Error("Lista de IDs incompleta");
-    const byte = bytes[pos.index++];
-    value += (byte & 127) * multiplier;
-    if (!Number.isSafeInteger(value)) throw Error("ID fuera de rango");
-    if (byte < 128) return value;
-    multiplier *= 128;
-  }
-  throw Error("Codificación de IDs no válida");
-};
 const append = (target, source) => { for (const byte of source) target.push(byte); };
 export const encodeIdLists = (data, query) => {
   const headerLength = data.length - encoder.encode(query).length;
@@ -64,31 +46,31 @@ export const encodeIdLists = (data, query) => {
   const groups = [];
   for (const match of maskIgnored(query).matchAll(LISTS)) {
     const source = match[1] || match[2];
-    const values = source.split(/\s*,\s*/).map(Number);
-    if (values.some((value) => !Number.isSafeInteger(value) || value <= 0)) continue;
+    if (/\s/.test(source)) continue;
+    const values = source.split(",").map(Number);
+    if (values.some((value, index) => !Number.isSafeInteger(value) || value <= 0 || index > 0 && value <= values[index - 1])) continue;
     const start = match.index + match[0].indexOf(source);
     const end = start + source.length;
     if (query.slice(start, end) !== source) continue;
-    if (values.some((value, index) => index > 0 && value <= values[index - 1]) || source !== values.join(",")) continue;
     groups.push({ start, end, values });
   }
   if (!groups.length) return null;
   const output = [];
-  putVar(output, headerLength);
+  put(output, headerLength);
   append(output, data.subarray(0, headerLength));
-  putVar(output, groups.length);
+  put(output, groups.length);
   const writeText = (value) => {
     const bytes = encoder.encode(value);
-    putVar(output, bytes.length);
+    put(output, bytes.length);
     append(output, bytes);
   };
   let cursor = 0;
   for (const group of groups) {
     writeText(query.slice(cursor, group.start));
-    putVar(output, group.values.length);
+    put(output, group.values.length);
     let previous = 0;
     for (const value of group.values) {
-      putVar(output, value - previous);
+      put(output, value - previous);
       previous = value;
     }
     cursor = group.end;
@@ -97,32 +79,32 @@ export const encodeIdLists = (data, query) => {
   return new Uint8Array(output);
 };
 export const decodeIdLists = (data) => {
-  const pos = { index: 0 };
-  const headerLength = getVar(data, pos);
-  if (headerLength > data.length - pos.index) throw Error("Cabecera de IDs incompleta");
-  const parts = [data.subarray(pos.index, pos.index + headerLength)];
-  pos.index += headerLength;
-  const groups = getVar(data, pos);
+  const pos = { i: 0 };
+  const headerLength = get(data, pos);
+  if (headerLength > data.length - pos.i) throw Error("Cabecera de IDs incompleta");
+  const parts = [data.subarray(pos.i, pos.i + headerLength)];
+  pos.i += headerLength;
+  const groups = get(data, pos);
   if (!groups || groups > 10000) throw Error("Cantidad de listas de IDs no válida");
   let total = headerLength;
   let totalIds = 0;
   const readLiteral = () => {
-    const length = getVar(data, pos);
-    if (length > data.length - pos.index) throw Error("Texto de IDs incompleto");
-    const bytes = data.subarray(pos.index, pos.index + length);
-    pos.index += length;
+    const length = get(data, pos);
+    if (length > data.length - pos.i) throw Error("Texto de IDs incompleto");
+    const bytes = data.subarray(pos.i, pos.i + length);
+    pos.i += length;
     parts.push(bytes);
     total += length;
   };
   for (let group = 0; group < groups; group++) {
     readLiteral();
-    const count = getVar(data, pos);
+    const count = get(data, pos);
     totalIds += count;
     if (!count || totalIds > 500000) throw Error("Lista de IDs no válida");
     const values = [];
     let previous = 0;
     for (let i = 0; i < count; i++) {
-      const delta = getVar(data, pos);
+      const delta = get(data, pos);
       previous += delta;
       if (delta < 1 || !Number.isSafeInteger(previous)) throw Error("Secuencia de IDs no válida");
       values.push(String(previous));
@@ -132,7 +114,7 @@ export const decodeIdLists = (data) => {
     total += bytes.length;
   }
   readLiteral();
-  if (pos.index !== data.length) throw Error("Datos de IDs adicionales");
+  if (pos.i !== data.length) throw Error("Datos de IDs adicionales");
   const result = new Uint8Array(total);
   let offset = 0;
   for (const part of parts) {
