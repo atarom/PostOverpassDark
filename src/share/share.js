@@ -151,7 +151,7 @@ export const encodeShareContext = (state, signal) => new Promise((resolve, rejec
   if (signal?.aborted) return reject(new DOMException("Compresión cancelada", "AbortError"));
   if (typeof Worker !== "function") return reject(Error("Este navegador no permite ejecutar compresores en segundo plano"));
   const data = encodeData(state);
-  const worker = new Worker(new URL("./context-worker.js", import.meta.url), { type: "module" });
+  const worker = new Worker(new URL("./context-worker.js?pod=adaptive", import.meta.url), { type: "module" });
   let finished = false;
   let timeout;
   const cleanup = () => {
@@ -171,7 +171,8 @@ export const encodeShareContext = (state, signal) => new Promise((resolve, rejec
   worker.onmessage = ({ data: response }) => {
     if (response?.error) return finish(Error(response.error));
     const bytes = response?.bytes;
-    if (!(bytes instanceof Uint8Array) || ![4, 5, 6].includes(bytes[0])) return finish(Error("Respuesta inválida del compresor"));
+    if (!(bytes instanceof Uint8Array) || !bytes.length) return finish(Error("Respuesta inválida del compresor"));
+    if (![4, 5, 6].includes(bytes[0])) return finish(Error(`Formato del compresor incompatible (${bytes[0]}). Recarga la página`));
     finish(null, [{ name: "POD-Context", encoded: `p${toBase64(bytes)}`, compressedBytes: bytes.length }]);
   };
   signal?.addEventListener("abort", cancel, { once: true });
@@ -189,11 +190,11 @@ export const decodeShare = async (value) => {
     const kind = bytes[0];
     if (![4, 5, 6].includes(kind)) throw Error("Formato POD-Context desconocido");
     if (kind === 5 || kind === 6) {
-      const { decodeText } = await import("./pod-text.js");
+      const { decodeText } = await import("./pod-text.js?pod=adaptive");
       bytes = await decodeText(bytes, kind);
     }
     if (kind === 4 || kind === 6) {
-      const { decodeContextIds } = await import("./pod-context.js");
+      const { decodeContextIds } = await import("./pod-context.js?pod=adaptive");
       bytes = decodeIdLists(decodeContextIds(bytes));
     }
   }

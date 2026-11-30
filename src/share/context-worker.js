@@ -1,6 +1,6 @@
 import { encodeIdLists } from './ids-codec.js';
-import { encodeContextIds } from './pod-context.js';
-import { encodeText } from './pod-text.js';
+import { encodeContextIds } from './pod-context.js?pod=adaptive';
+import { encodeText } from './pod-text.js?pod=adaptive';
 self.onmessage = async ({ data }) => {
   try {
     const packed = encodeIdLists(data.data, data.query);
