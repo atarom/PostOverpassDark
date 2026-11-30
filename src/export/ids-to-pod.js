@@ -35,6 +35,29 @@ export const createIdsToPod = ({ anchor, getIds, getPosition, receive }) => {
   };
   const pending = new Map();
   const targetToken = location.hash.match(TOKEN)?.[1];
+  const progress = document.getElementById("idsToPodProgress");
+  const progressText = document.getElementById("idsToPodProgressText");
+  const showProgress = (phase, text) => {
+    if (!progress || !progressText) return;
+    progress.dataset.phase = phase;
+    progressText.textContent = text;
+    progress.hidden = false;
+  };
+  const hideProgress = () => {
+    if (!progress) return;
+    progress.dataset.phase = "done";
+    progress.hidden = true;
+  };
+  const afterPaint = () => new Promise((resolve) => {
+    let frame;
+    const done = () => {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+      resolve();
+    };
+    const timer = setTimeout(done, 250);
+    frame = requestAnimationFrame(() => { frame = requestAnimationFrame(done); });
+  });
   let receiverTimer = 0;
   let received = false;
   const complete = (token, text, error = false) => {
@@ -44,7 +67,7 @@ export const createIdsToPod = ({ anchor, getIds, getPosition, receive }) => {
     pending.delete(token);
     notify(text, error);
   };
-  addEventListener("message", (event) => {
+  addEventListener("message", async (event) => {
     if (event.origin !== ORIGIN || !event.data || typeof event.data !== "object") return;
     const { kind, token } = event.data;
     if (targetToken && !received && event.source === window.opener && token === targetToken && kind === DATA) {
@@ -52,26 +75,37 @@ export const createIdsToPod = ({ anchor, getIds, getPosition, receive }) => {
       received = true;
       clearInterval(receiverTimer);
       receiverTimer = 0;
+      const count = event.data.count;
+      const label = Number.isSafeInteger(count) && count > 0 ? ` (${count.toLocaleString("es-ES")} IDs)` : "";
+      showProgress("preparing", `Preparando consulta${label}…`);
+      await afterPaint();
       try {
         receive(event.data.query, event.data.position);
         history.replaceState(history.state, "", location.pathname + location.search);
-        window.opener.postMessage({ kind: DONE, token }, ORIGIN);
+        hideProgress();
+        window.opener?.postMessage({ kind: DONE, token }, ORIGIN);
       } catch (error) {
-        notify(`No se pudo cargar la consulta: ${error?.message || String(error)}`, true);
+        const text = `No se pudo cargar la consulta: ${error?.message || String(error)}`;
+        showProgress("error", text);
+        notify(text, true);
       }
       return;
     }
     const state = pending.get(token);
     if (!state || event.source !== state.tab) return;
-    if (kind === READY) state.tab.postMessage({ kind: DATA, token, query: state.query, position: state.position }, ORIGIN);
+    if (kind === READY) state.tab.postMessage({ kind: DATA, token, query: state.query, position: state.position, count: state.count }, ORIGIN);
     if (kind === DONE) complete(token, `${state.count.toLocaleString("es-ES")} IDs transferidos a otra pestaña.`);
   });
   if (targetToken && window.opener) {
+    showProgress("receiving", "Recibiendo identificadores…");
     let tries = 0;
     receiverTimer = setInterval(() => {
       if (window.opener?.closed || ++tries > 180) {
         clearInterval(receiverTimer);
-        notify("No se ha recibido la consulta de la pestaña original.", true);
+        receiverTimer = 0;
+        const text = "No se ha recibido la consulta de la pestaña original.";
+        showProgress("error", text);
+        notify(text, true);
         return;
       }
       window.opener.postMessage({ kind: READY, token: targetToken }, ORIGIN);
