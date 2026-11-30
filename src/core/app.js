@@ -4,6 +4,7 @@ import { createQueryCooldown } from "./query-cooldown.js";
 import { storage } from "./storage.js";
 import { createOverpassRequester } from "../query/overpass-de-request.js";
 import { createSimpleEditor, buildSimpleQuery, buildSimpleTemplate } from "../query/simple-query.js";
+import { createSimpleAreaInput, createSimpleAreaResolver, applySimpleArea } from "../query/simple-area.js";
 import { QLEVER_ENDPOINT } from "./servers.js";
 import { createEditor } from "../query/editor.js";
 import { createQueryPreparer, isPostpassTextOnly, freezeSpatial } from "../query/query.js";
@@ -21,6 +22,7 @@ import { $, esc, abortError, bindResize, bindResizeKeys, loadStylesheet } from "
 import { OVERPASS_PRESETS } from "../query/presets-overpass.js";
 import { POSTPASS_PRESETS } from "../query/presets-postpass.js";
 loadStylesheet(new URL("../ui/config-panel.css", import.meta.url).href);
+loadStylesheet(new URL("../query/simple-area.css", import.meta.url).href);
 const STORE = { endpoint: "postoverpassdark:endpoint", wrap: "postoverpassdark:wrap", mode: "postoverpassdark:render", heat: "postoverpassdark:heat", areas: "postoverpassdark:geocode-areas", sidebar: "postoverpassdark:sidebar-width" };
 const PRESETS = { overpass: OVERPASS_PRESETS, postpass: POSTPASS_PRESETS };
 const initializeApp = (deps) => {
@@ -95,6 +97,13 @@ const initializeApp = (deps) => {
   };
   editor = createEditor({ deps, queryNode, wrapMode: wrap, engine: getEngine(), defaults, onChange: () => { syncPreset(); cooldown?.sync(); } });
   const simpleEditor = createSimpleEditor({ deps, parent: $("simpleQuery"), onChange: () => cooldown?.sync(), onActivate: () => setQueryMode("simple") });
+  const simpleArea = createSimpleAreaInput({ parent: $("simpleQueryRow"), onActivate: () => setQueryMode("simple"), onChange: () => cooldown?.sync() });
+  const getSimpleArea = () => simpleArea.value.trim();
+  const resolveSimpleArea = createSimpleAreaResolver({ storage });
+  const namedSimpleQuery = async (text, engine, name, signal, log) => {
+    const template = buildSimpleTemplate(text, engine);
+    return applySimpleArea(template, engine, await resolveSimpleArea(name, signal, log));
+  };
   const getActiveQuery = () => queryMode === "simple" ? simpleEditor.getQuery() : editor.getQuery();
   $("simpleQueryLabel").addEventListener("click", () => { setQueryMode("simple"); simpleEditor.focus(); });
   for (const event of ["pointerdown", "focusin"]) queryNode.addEventListener(event, () => setQueryMode("advanced"));
@@ -111,7 +120,7 @@ const initializeApp = (deps) => {
   const isWorld = mapController.bboxTool.isWorld;
   const searchBounds = () => bboxBounds(getCustomBBox() ?? visibleBBox(map,deps.ol));
   const actualEngine = () => endpoint.value === QLEVER_ENDPOINT ? "qlever" : editor.getEngine();
-  cooldown = createQueryCooldown({ editor: { getQuery: getActiveQuery }, endpoint, map, ol: deps.ol, button: runButton, isBusy: () => busy, getMode: () => queryMode, getCustomBBox, getPolygon });
+  cooldown = createQueryCooldown({ editor: { getQuery: getActiveQuery }, endpoint, map, ol: deps.ol, button: runButton, isBusy: () => busy, getMode: () => queryMode, getCustomBBox, getPolygon, getArea: getSimpleArea });
   cfgToggle.onclick = () => togglePanel(panels[1]);
   document.addEventListener("pointerdown", (event) => {
     for (const item of panels) if (!item.panel.hidden && !item.panel.contains(event.target) && !item.toggle.contains(event.target)) closePanel(item);
@@ -174,6 +183,8 @@ const initializeApp = (deps) => {
   const shareInfo = Object.fromEntries(["Endpoint", "Center", "Zoom", "Mode", "Heat", "Auto", "Query", "Method", "Bytes", "Direct", "Compressed", "Reason"].map((name) => [name, $("shareInfo" + name)]));
   let shareRevision = 0;
   let maximumController = null;
+  let shareAreaController = null;
+  const stopShareArea = () => { shareAreaController?.abort(); shareAreaController = null; };
   const stopMaximum = () => {
     maximumController?.abort();
     maximumController = null;
@@ -234,6 +245,7 @@ const initializeApp = (deps) => {
   };
   const refreshShare = async () => {
     const revision = ++shareRevision;
+    stopShareArea();
     stopMaximum();
     comparison.reset();
     shareCandidates.clear();
@@ -242,7 +254,13 @@ const initializeApp = (deps) => {
     shareUrl.value = "";
     shareStatus("Preparando enlace…");
     try {
-      const state = shareState();
+      const areaName = queryMode === "simple" ? getSimpleArea() : "";
+      const activeArea = new AbortController();
+      shareAreaController = activeArea;
+      const namedQuery = areaName ? await namedSimpleQuery(getActiveQuery(), actualEngine(), areaName, activeArea.signal) : undefined;
+      if (revision !== shareRevision || !shareDialog.open) return;
+      if (shareAreaController === activeArea) shareAreaController = null;
+      const state = shareState(namedQuery);
       const { encoded, info } = await encodeShareDetailed(state);
       if (revision !== shareRevision || !shareDialog.open) return;
       const decoded = await decodeShare(encoded);
@@ -304,7 +322,7 @@ const initializeApp = (deps) => {
   };
   shareAuto.onchange = refreshShare;
   $("shareClose").onclick = () => shareDialog.close();
-  shareDialog.addEventListener("close", () => { shareRevision++; stopMaximum(); });
+  shareDialog.addEventListener("close", () => { shareRevision++; stopShareArea(); stopMaximum(); });
   shareUrl.onclick = () => shareUrl.select();
   shareCopy.onclick = async () => {
     if (!shareUrl.value) return;
@@ -658,6 +676,7 @@ const initializeApp = (deps) => {
     if (busy || cooldown.locked()) return;
     const runId = ++runSeq;
     const runMode = queryMode;
+    const areaName = runMode === "simple" ? getSimpleArea() : "";
     const queryText = getActiveQuery();
     const runEngine = editor.getEngine();
     const postpassTextOnly = runMode === "advanced" && runEngine === "postpass" && isPostpassTextOnly(queryText);
@@ -672,8 +691,9 @@ const initializeApp = (deps) => {
     ui.overlayOpen("Preparando consulta…");
     try {
       const engine = url === QLEVER_ENDPOINT ? "qlever" : runEngine;
-      const template = runMode === "simple" ? buildSimpleTemplate(queryText,engine) : null;
-      const sharedQuery = runMode === "simple" ? buildSimpleQuery(queryText,engine,searchBounds(),getPolygon(),isWorld()) : sharedAdvancedQuery(queryText,engine);
+      const namedQuery = areaName ? await namedSimpleQuery(queryText, engine, areaName, active.signal, ui.log) : null;
+      const template = runMode === "simple" ? namedQuery ?? buildSimpleTemplate(queryText,engine) : null;
+      const sharedQuery = runMode === "simple" ? namedQuery ?? buildSimpleQuery(queryText,engine,searchBounds(),getPolygon(),isWorld()) : sharedAdvancedQuery(queryText,engine);
       const query = runMode === "simple" ? sharedQuery : await preparer.prep(queryText, active.signal, runEngine);
       if (runId !== runSeq) return;
       if (template !== null && editor.getQuery() !== template) editor.setQuery(template);
@@ -686,7 +706,7 @@ const initializeApp = (deps) => {
       if (postpassTextOnly) body.set("options[geojson]", "false");
       bookmarkRun = { query: sharedQuery, endpoint: url };
       updateBookmark(0);
-      cooldown.start(queryText, url, runMode);
+      cooldown.start(queryText, url, runMode, areaName);
       const response = await overpassRequester.read(url, body, active.signal);
       const { text, contentType } = response;
       if (runId !== runSeq) return;
@@ -719,7 +739,7 @@ const initializeApp = (deps) => {
       }
       const rebase = cooldown.locked();
       geoResult(result, start, runEngine === "postpass");
-      cooldown.rebaseAfterFit(queryText, url, rebase, runMode);
+      cooldown.rebaseAfterFit(queryText, url, rebase, runMode, areaName);
     } catch (error) {
       if (runId !== runSeq) return;
       ui.overlayClose();
@@ -792,7 +812,7 @@ const initializeApp = (deps) => {
       else ui.overlayClose();
       return;
     }
-    if (((event.ctrlKey || event.metaKey) || $("simpleQuery").contains(event.target)) && event.key === "Enter" && !event.isComposing && !document.querySelector("dialog[open]")) {
+    if (((event.ctrlKey || event.metaKey) || $("simpleQueryRow").contains(event.target)) && event.key === "Enter" && !event.isComposing && !document.querySelector("dialog[open]")) {
       event.preventDefault();
       event.stopPropagation();
       run();
@@ -814,6 +834,7 @@ const initializeApp = (deps) => {
       }
       editor.setQuery(shared.query);
       simpleEditor.setQuery("");
+      simpleArea.value = "";
       setQueryMode("advanced");
       mapController.setHeat(shared.heat);
       renderMode.value = shared.heatMode ? "heat" : "normal";

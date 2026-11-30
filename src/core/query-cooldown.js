@@ -1,5 +1,5 @@
 import { loadStylesheet } from "./utils.js";
-export const createQueryCooldown = ({ editor, endpoint, map, ol, button, isBusy, getMode = () => "advanced", getCustomBBox = () => null, getPolygon = () => null }) => {
+export const createQueryCooldown = ({ editor, endpoint, map, ol, button, isBusy, getMode = () => "advanced", getCustomBBox = () => null, getPolygon = () => null, getArea = () => "" }) => {
   const duration = 60000;
   let previous = "";
   let expires = 0;
@@ -12,7 +12,7 @@ export const createQueryCooldown = ({ editor, endpoint, map, ol, button, isBusy,
     const northeast = ol.proj.toLonLat([extent[2], extent[3]]);
     return [...southwest, ...northeast].map((value) => Number(value.toFixed(7)));
   };
-  const signature = (query = editor.getQuery(), server = endpoint.value, mode = getMode()) => JSON.stringify([query, server, mode, Boolean(getCustomBBox()), getPolygon(), ...bounds()]);
+  const signature = (query = editor.getQuery(), server = endpoint.value, mode = getMode(), area = getArea()) => mode === "simple" && area ? JSON.stringify([query, server, mode, area.trim().replace(/\s+/g, " ").toLocaleLowerCase()]) : JSON.stringify([query, server, mode, Boolean(getCustomBBox()), getPolygon(), ...bounds()]);
   const locked = () => Date.now() < expires && previous === signature();
   const sync = () => {
     clearTimeout(timer);
@@ -31,19 +31,17 @@ export const createQueryCooldown = ({ editor, endpoint, map, ol, button, isBusy,
       button.setAttribute("aria-label", "Ejecutar");
     }
   };
-  const start = (query, server, mode) => {
-    previous = signature(query, server, mode);
+  const start = (query, server, mode, area) => {
+    previous = signature(query, server, mode, area);
     expires = Date.now() + duration;
     sync();
   };
-  const rebaseAfterFit = (query, server, eligible, mode = getMode()) => {
-    if (!eligible || getCustomBBox() || !map.getView().getAnimating()) return;
+  const rebaseAfterFit = (query, server, eligible, mode = getMode(), area = getArea()) => {
+    if (!eligible || mode === "simple" && area || getCustomBBox() || !map.getView().getAnimating()) return;
     const target = map.getTargetElement();
     let interacted = false;
     let finished = false;
     const mark = () => { interacted = true; };
-    target.addEventListener("pointerdown", mark);
-    target.addEventListener("wheel", mark);
     const finish = () => {
       if (finished) return;
       finished = true;
@@ -51,8 +49,8 @@ export const createQueryCooldown = ({ editor, endpoint, map, ol, button, isBusy,
       map.un("moveend", finish);
       target.removeEventListener("pointerdown", mark);
       target.removeEventListener("wheel", mark);
-      if (!interacted && !getCustomBBox() && Date.now() < expires && editor.getQuery() === query && endpoint.value === server && getMode() === mode) {
-        previous = signature(query, server, mode);
+      if (!interacted && !getCustomBBox() && Date.now() < expires && editor.getQuery() === query && endpoint.value === server && getMode() === mode && (mode !== "simple" || getArea() === area)) {
+        previous = signature(query, server, mode, area);
         sync();
       }
     };

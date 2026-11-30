@@ -1,0 +1,3 @@
+#simpleArea { flex: 0 1 43%; width: 43%; min-width: 0; height: 30px; box-sizing: border-box; padding: 0 7px; border: 0; border-left: 1px solid var(--b); border-radius: 0; background: transparent; color: var(--t); font: 12px var(--mono); }
+#simpleArea::placeholder { color: var(--m); opacity: 1; }
+#simpleArea:focus { outline: 1px solid var(--a); outline-offset: -2px; }
