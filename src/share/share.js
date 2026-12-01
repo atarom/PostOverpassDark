@@ -89,7 +89,7 @@ const decodeData = (bytes) => {
   if (!bytes.length) throw Error("Enlace compartido vacío");
   const pos = { index: 0 };
   const flags = bytes[pos.index++];
-  if (flags & 240) throw Error("Versión de enlace incompatible");
+  if (flags & 240) throw Error("Formato de enlace inválido");
   const longitude = readSigned(bytes, pos) / 1e6;
   const latitude = readSigned(bytes, pos) / 1e6;
   const zoom = readVar(bytes, pos) / 1000;

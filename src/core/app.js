@@ -821,7 +821,7 @@ const initializeApp = (deps) => {
     if (!fragment) return;
     try {
       const shared = await decodeShare(fragment);
-      if (!endpoints.includes(shared.endpoint)) throw Error("El servidor compartido no está disponible en esta versión");
+      if (!endpoints.includes(shared.endpoint)) throw Error("El servidor compartido no está disponible");
       endpoint.value = shared.endpoint;
       const engine = getEngine();
       if (engine !== editor.getEngine()) {
