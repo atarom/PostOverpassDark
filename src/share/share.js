@@ -1,6 +1,7 @@
-import { PUBLIC_SERVERS, DEFAULT_ENDPOINT } from "../core/servers.js";
+import { PUBLIC_SERVERS, DEFAULT_ENDPOINT, QLEVER_ENDPOINT } from "../core/servers.js";
 import { DEFAULT_HEAT, loadStylesheet } from "../core/utils.js";
 import { decodeIdLists } from "./ids-codec.js";
+import { normalizeIdLists } from "../query/id-lists.js";
 const PALETTES = ["default", "warm", "cool", "fire"];
 const HEAT_FIELDS = [["intensity", 20], ["radius", 20], ["opacity", 100], ["weight", 10]];
 const encoder = new TextEncoder();
@@ -127,8 +128,9 @@ const decodeData = (bytes) => {
   if (!query.trim()) throw Error("El enlace no contiene una consulta");
   return { query, longitude, latitude, zoom, endpoint, heatMode: Boolean(flags & 2), heat, autoRun: !(flags & 1) };
 };
+const shareEngine = state => state.endpoint === QLEVER_ENDPOINT ? "qlever" : PUBLIC_SERVERS.find(server => server.url === state.endpoint)?.engine ?? "overpass";
 export const encodeShareDetailed = async (state) => {
-  const bytes = encodeData(state);
+  const bytes = encodeData({ ...state, query: normalizeIdLists(state.query, shareEngine(state)) });
   let encoded = `a${toBase64(bytes)}`;
   const candidates = [{ name: "Directo", encoded, compressedBytes: bytes.length }];
   let compressionStatus = "unavailable";
@@ -150,7 +152,8 @@ export const encodeShare = async (state) => (await encodeShareDetailed(state)).e
 export const encodeShareContext = (state, signal) => new Promise((resolve, reject) => {
   if (signal?.aborted) return reject(new DOMException("Compresión cancelada", "AbortError"));
   if (typeof Worker !== "function") return reject(Error("Este navegador no permite ejecutar compresores en segundo plano"));
-  const data = encodeData(state);
+  const engine = shareEngine(state), query = normalizeIdLists(state.query, engine);
+  const data = encodeData({ ...state, query });
   const worker = new Worker(new URL("./share-worker.js", import.meta.url), { type: "module" });
   let finished = false;
   let timeout;
@@ -177,7 +180,7 @@ export const encodeShareContext = (state, signal) => new Promise((resolve, rejec
   };
   signal?.addEventListener("abort", cancel, { once: true });
   timeout = setTimeout(() => finish(Error("Se ha superado el límite de 120 segundos")), 120000);
-  worker.postMessage({ data, query: state.query }, [data.buffer]);
+  worker.postMessage({ data, query, engine }, [data.buffer]);
 });
 export const decodeShare = async (value) => {
   const match = String(value).match(/^([abp])([A-Za-z0-9_-]+)$/);

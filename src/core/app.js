@@ -8,6 +8,7 @@ import { createSimpleAreaInput, applySimpleArea } from "../query/simple-area.js"
 import { QLEVER_ENDPOINT } from "./servers.js";
 import { createEditor } from "../query/editor.js";
 import { createQueryPreparer, isPostpassTextOnly, freezeSpatial } from "../query/query.js";
+import { normalizeIdLists } from "../query/id-lists.js";
 import { readResponseJson, parseResponse, responseError, errorStatusHtml, updateOriginalPostpassGeoJSON, OSM_TYPES } from "../query/response.js";
 import { purgeResponseBatch } from "../query/purge-batch.js";
 import { createMapController } from "../map/map.js";
@@ -689,7 +690,7 @@ const initializeApp = (deps) => {
       const namedQuery = areaName ? await namedSimpleQuery(queryText, engine, areaName, active.signal, ui.log) : null;
       const template = runMode === "simple" ? namedQuery ?? buildSimpleTemplate(queryText,engine) : null;
       const sharedQuery = runMode === "simple" ? namedQuery ?? buildSimpleQuery(queryText,engine,searchBounds(),getPolygon(),isWorld()) : sharedAdvancedQuery(queryText,engine);
-      const query = runMode === "simple" ? sharedQuery : await preparer.prep(queryText, active.signal, runEngine);
+      const query = normalizeIdLists(runMode === "simple" ? sharedQuery : await preparer.prep(queryText, active.signal, runEngine), engine);
       if (runId !== runSeq) return;
       if (template !== null && editor.getQuery() !== template) editor.setQuery(template);
       if (runEngine === "overpass") {

@@ -3,7 +3,7 @@ import { encodeContextIds } from './context-ids.js';
 import { encodeText } from './context-text.js';
 self.onmessage = async ({ data }) => {
   try {
-    const packed = encodeIdLists(data.data, data.query);
+    const packed = encodeIdLists(data.data, data.query, data.engine);
     let best;
     if (packed) {
       try {
