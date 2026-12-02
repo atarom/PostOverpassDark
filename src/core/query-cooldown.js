@@ -4,6 +4,14 @@ export const createQueryCooldown = ({ editor, endpoint, map, ol, button, isBusy,
   let previous = "";
   let expires = 0;
   let timer = 0;
+  const indicator = document.createElement("span");
+  indicator.className = "pod-cooldown-indicator";
+  indicator.hidden = true;
+  indicator.setAttribute("aria-hidden", "true");
+  indicator.innerHTML = '<svg viewBox="0 0 36 36" focusable="false"><circle class="pod-cooldown-track" cx="18" cy="18" r="15.5"/><circle class="pod-cooldown-arc" cx="18" cy="18" r="15.5" pathLength="100"/></svg><span class="pod-cooldown-seconds"></span>';
+  const secondsLabel = indicator.lastElementChild;
+  button.append(indicator);
+  button.style.setProperty("--pod-cooldown-duration", `${duration}ms`);
   const bounds = () => {
     const custom = getCustomBBox();
     if (custom) return custom;
@@ -16,17 +24,28 @@ export const createQueryCooldown = ({ editor, endpoint, map, ol, button, isBusy,
   const locked = () => Date.now() < expires && previous === signature();
   const sync = () => {
     clearTimeout(timer);
-    const remaining = locked() ? expires - Date.now() : 0;
+    const now = Date.now();
+    const remaining = locked() ? Math.max(0, expires - now) : 0;
     const cooling = remaining > 0;
-    button.disabled = isBusy() || cooling;
+    const wasCooling = !indicator.hidden;
+    const busy = isBusy();
+    button.disabled = busy || cooling;
+    if (cooling && !wasCooling) button.style.setProperty("--pod-cooldown-delay", `${remaining - duration}ms`);
     button.classList.toggle("pod-run-cooldown", cooling);
+    button.classList.toggle("pod-cooldown-ending", cooling && remaining <= 10000);
+    if (cooling || busy) button.classList.remove("pod-cooldown-ready");
+    else if (wasCooling && now >= expires) button.classList.add("pod-cooldown-ready");
+    indicator.hidden = !cooling;
     if (cooling) {
-      button.style.setProperty("--pod-cooldown-progress", String(remaining / duration));
-      button.title = `Repetir en ${Math.ceil(remaining / 1000)} s`;
+      const seconds = Math.ceil(remaining / 1000);
+      secondsLabel.textContent = String(seconds);
+      button.style.setProperty("--pod-cooldown-offset", String(-100 * (1 - remaining / duration)));
+      button.title = `Repetir en ${seconds} s`;
       button.setAttribute("aria-label", button.title);
-      timer = setTimeout(sync, Math.min(1000, remaining));
+      timer = setTimeout(sync, remaining % 1000 || 1000);
     } else {
-      button.style.removeProperty("--pod-cooldown-progress");
+      button.style.removeProperty("--pod-cooldown-offset");
+      button.style.removeProperty("--pod-cooldown-delay");
       button.title = "Ejecutar";
       button.setAttribute("aria-label", "Ejecutar");
     }

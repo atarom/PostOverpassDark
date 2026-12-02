@@ -1,3 +1,21 @@
-.action-bar #runBtn.pod-run-cooldown{position:relative;overflow:hidden;opacity:1;background:#24382b;border-color:var(--b2);color:var(--m);cursor:not-allowed}
-.action-bar #runBtn.pod-run-cooldown::after{content:"";position:absolute;inset:auto 0 0;height:4px;background:var(--a);transform:scaleX(var(--pod-cooldown-progress,1));transform-origin:left;transition:transform 1s linear;pointer-events:none}
-@media(prefers-reduced-motion:reduce){.action-bar #runBtn.pod-run-cooldown::after{transition:none}}
+.action-bar #runBtn.pod-run-cooldown { position: relative; overflow: hidden; opacity: 1; background: #192b21; border-color: var(--b2); color: var(--a); cursor: not-allowed; --pod-cooldown-color: var(--ok); }
+.action-bar #runBtn.pod-run-cooldown.pod-cooldown-ending { --pod-cooldown-color: #efc579; border-color: #92733e; }
+.action-bar #runBtn.pod-run-cooldown .action-icon { visibility: hidden; }
+.action-bar #runBtn .pod-cooldown-indicator { position: absolute; inset: 3px; display: grid; place-items: center; color: var(--pod-cooldown-color); pointer-events: none; }
+.action-bar #runBtn .pod-cooldown-indicator[hidden] { display: none; }
+.pod-cooldown-indicator svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke-width: 2.5; transform: rotate(-90deg); }
+.pod-cooldown-track { stroke: #3b5143; }
+.pod-cooldown-arc { stroke: currentColor; stroke-dasharray: 100 100; stroke-dashoffset: var(--pod-cooldown-offset, 0); stroke-linecap: round; animation: pod-cooldown-drain var(--pod-cooldown-duration) linear var(--pod-cooldown-delay, 0ms) both; transition: stroke .25s ease; }
+.pod-cooldown-seconds { position: relative; font: 800 15px/1 var(--mono); font-variant-numeric: tabular-nums; }
+.action-bar #runBtn.pod-cooldown-ready:not(:disabled) { animation: pod-cooldown-ready .65s ease-out; }
+@keyframes pod-cooldown-drain {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -100; }
+}
+@keyframes pod-cooldown-ready {
+  0% { box-shadow: 0 0 0 0 #8ad6a3b3; background: #bee4bb; }
+  100% { box-shadow: 0 0 0 7px #8ad6a300; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pod-cooldown-arc, .action-bar #runBtn.pod-cooldown-ready:not(:disabled) { animation: none; transition: none; }
+}
