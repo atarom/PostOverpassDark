@@ -6,7 +6,6 @@ const OSM_IRI = /^https?:\/\/(?:www\.)?openstreetmap\.org\/(node|way|relation)\/
 const WKT_TYPE = /^(?:POINT|MULTIPOINT|LINESTRING|MULTILINESTRING|POLYGON|MULTIPOLYGON|GEOMETRYCOLLECTION)\s*(?:ZM|Z|M)?\s*(?:\(|EMPTY\b)/i;
 const GEOMETRY_NAMES = ["geometry", "geom", "wkt", "hasgeometry"];
 const ID_NAMES = ["osm", "osm_id", "element", "feature", "id"];
-export const isQLeverSelected = () => globalThis.document?.getElementById("endpoint")?.value === QLEVER_ENDPOINT;
 export const isQLeverTable = (query) => /^\s*#\s*POD:TABLE\s*(?:\r?\n|$)/i.test(query);
 const osmReference = (binding) => typeof binding?.value === "string" && binding.value.match(OSM_IRI);
 const unprefixWkt = (value) => {

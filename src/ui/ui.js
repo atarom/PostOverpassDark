@@ -7,9 +7,10 @@ export const createUI = ({ map, status, dataOutput, dataView, overlay, overlayLo
   let overlayTimer;
   let previousFocus = null;
   let geoData = null;
+  let originalGeoJSON = false;
   let qleverAgeTimer;
   loadStylesheet(new URL("./status-panel.css", import.meta.url).href);
-  const viewer = createDataViewer({ data, dataView, dataOutput, copyButton, getGeo: () => geoData });
+  const viewer = createDataViewer({ data, dataView, dataOutput, copyButton, getGeo: () => geoData, geoText: () => originalGeoJSON ? data.raw : null });
   const log = (message) => {
     overlayLog.textContent += message + "\n";
     overlayLog.scrollTop = overlayLog.scrollHeight;
@@ -96,7 +97,7 @@ export const createUI = ({ map, status, dataOutput, dataView, overlay, overlayLo
       refresh();
     });
   };
-  const setStatus = (html, cls = "") => {
+  const setStatus = (html, cls = "", qleverTable = false) => {
     clearTimeout(qleverAgeTimer);
     status.className = "status " + cls;
     const result = cls === "ok" ? formatResultStatus(html) : null;
@@ -105,16 +106,16 @@ export const createUI = ({ map, status, dataOutput, dataView, overlay, overlayLo
       status.replaceChildren(result);
     } else status.innerHTML = html;
     const qleverGeo = result && geoData?.qlever_properties?.endpoint === QLEVER_ENDPOINT;
-    const qleverTable = !result && html.startsWith("<strong>Respuesta textual recibida</strong>") && $("endpoint")?.value === QLEVER_ENDPOINT;
     if (cls === "ok" && (qleverGeo || qleverTable)) showQLeverAge(result || status);
   };
   const show = () => viewer.show();
-  const setGeojson = (value) => { geoData = value; viewer.resetPreview("geojson"); };
-  const setOriginal = (text) => { data.raw = text; viewer.resetPreview("raw"); };
-  const resetData = () => {
-    geoData = null;
-    Object.keys(data).forEach((key) => data[key] = "");
+  const setResultData = (result, query = data.query) => {
+    geoData = result.geo;
+    originalGeoJSON = Boolean(result.postpass && geoData);
+    data.query = query;
+    data.raw = result.raw;
     viewer.reset();
+    viewer.show();
   };
   const tab = (name) => {
     for (const item of ["status", "data", "analysis"]) {
@@ -129,5 +130,5 @@ export const createUI = ({ map, status, dataOutput, dataView, overlay, overlayLo
     requestAnimationFrame(() => map.updateSize());
   };
   const copy = () => viewer.copy();
-  return { data, log, overlayClose, overlayOpen, overlayDone, setStatus, show, setGeojson, setOriginal, resetData, tab, copy };
+  return { log, overlayClose, overlayOpen, overlayDone, setStatus, show, setResultData, tab, copy };
 };

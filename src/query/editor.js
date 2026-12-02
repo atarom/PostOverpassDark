@@ -1,3 +1,4 @@
+import { createSparqlMode } from "./qlever-ui.js";
 export const createEditor = ({ deps, queryNode, wrapMode, engine, defaults, onChange }) => {
   const { EditorView, EditorState, Compartment, keymap, lineNumbers, highlightActiveLineGutter, highlightSpecialChars, history, historyKeymap, drawSelection, dropCursor, indentOnInput, defaultHighlightStyle, bracketMatching, closeBrackets, closeBracketsKeymap, rectangularSelection, crosshairCursor, highlightActiveLine, highlightSelectionMatches, defaultKeymap, searchKeymap, completionKeymap, lintKeymap, StreamLanguage, HighlightStyle, syntaxHighlighting, autocompletion, linter, tags: t, sql, PostgreSQL, keywordCompletionSource, schemaCompletionSource } = deps;
   const setup = [
@@ -494,8 +495,9 @@ export const createEditor = ({ deps, queryNode, wrapMode, engine, defaults, onCh
       schema: PP_SCHEMA
     }),
     sqlMode = sql({ dialect: PostgreSQL });
+  const sparqlMode = createSparqlMode(deps);
   const completion = (x) =>
-      autocompletion({
+      x === "qlever" ? [] : autocompletion({
         override:
           x === "postpass"
             ? [postpassComplete, ppKeyword, ppSchema]
@@ -503,9 +505,9 @@ export const createEditor = ({ deps, queryNode, wrapMode, engine, defaults, onCh
         activateOnTyping: true,
         maxRenderedOptions: 40
       }),
-    language = (x) => (x === "postpass" ? sqlMode : lang),
+    language = (x) => x === "qlever" ? sparqlMode : x === "postpass" ? sqlMode : lang,
     lint = (x) =>
-      x === "postpass" ? [] : linter(overpassLint, { delay: 250 });
+      x === "overpass" ? linter(overpassLint, { delay: 250 }) : [];
   const wrapComp = new Compartment();
   const langComp = new Compartment();
   const colorComp = new Compartment();
@@ -513,8 +515,9 @@ export const createEditor = ({ deps, queryNode, wrapMode, engine, defaults, onCh
   const appearanceComp = new Compartment();
   const completeComp = new Compartment();
   const lintComp = new Compartment();
-  const highlight = (x) => syntaxHighlighting(x === "postpass" ? sqlColors : colors);
-  const appearance = (x) => EditorView.editorAttributes.of({ class: x === "postpass" ? "pod-sql" : "pod-overpass" });
+  const highlight = (x) => x === "qlever" ? [] : syntaxHighlighting(x === "postpass" ? sqlColors : colors);
+  const theme = (x) => x === "overpass" ? [] : sqlTheme;
+  const appearance = (x) => EditorView.editorAttributes.of({ class: x === "overpass" ? "pod-overpass" : "pod-sql" });
   const queries = { ...defaults };
   let currentEngine = engine;
   const ed = new EditorView({
@@ -524,7 +527,7 @@ export const createEditor = ({ deps, queryNode, wrapMode, engine, defaults, onCh
       setup,
       langComp.of(language(currentEngine)),
       colorComp.of(highlight(currentEngine)),
-      themeComp.of(currentEngine === "postpass" ? sqlTheme : []),
+      themeComp.of(theme(currentEngine)),
       appearanceComp.of(appearance(currentEngine)),
       completeComp.of(completion(currentEngine)),
       lintComp.of(lint(currentEngine)),
@@ -542,8 +545,7 @@ export const createEditor = ({ deps, queryNode, wrapMode, engine, defaults, onCh
     if (next === currentEngine) return;
     queries[currentEngine] = getQuery();
     currentEngine = next;
-    ed.dispatch({ effects: [langComp.reconfigure(language(next)), colorComp.reconfigure(highlight(next)), themeComp.reconfigure(next === "postpass" ? sqlTheme : []), appearanceComp.reconfigure(appearance(next)), completeComp.reconfigure(completion(next)), lintComp.reconfigure(lint(next))] });
-    setQuery(queries[next]);
+    ed.dispatch({ changes: { from: 0, to: ed.state.doc.length, insert: queries[next] ?? "" }, effects: [langComp.reconfigure(language(next)), colorComp.reconfigure(highlight(next)), themeComp.reconfigure(theme(next)), appearanceComp.reconfigure(appearance(next)), completeComp.reconfigure(completion(next)), lintComp.reconfigure(lint(next))] });
   };
   const setWrap = (value) => ed.dispatch({ effects: wrapComp.reconfigure(value === "wrap" ? EditorView.lineWrapping : []) });
   return { getQuery, setQuery, setMode, setWrap, getEngine: () => currentEngine };

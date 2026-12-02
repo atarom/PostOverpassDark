@@ -2,9 +2,6 @@ import osm2geojson from "https://cdn.jsdelivr.net/npm/osm2geojson-lite@3.0.0/dis
 import { esc } from "../core/utils.js";
 import { normalizeOsmType } from "../export/osm-identifiers.js";
 export const OSM_TYPES = ["node", "way", "relation"];
-const originalPostpass = new WeakMap();
-export const originalPostpassGeoJSON = (geo) => geo && originalPostpass.get(geo) || null;
-export const updateOriginalPostpassGeoJSON = (geo, raw) => { if (geo) originalPostpass.set(geo, raw); };
 const postpassType = (properties) => normalizeOsmType(properties.osm_type || properties.type);
 export const countOsmPairs = (elements) => {
   const count = { node: 0, way: 0, relation: 0, total: 0 };
@@ -20,7 +17,7 @@ export const countOsmPairs = (elements) => {
   return count;
 };
 const count = (value) => countOsmPairs(value?.nodeType ? [...value.querySelectorAll("node,way,relation")].map((element) => [element.localName, element.getAttribute("id")]) : (Array.isArray(value?.elements) ? value.elements : Array.isArray(value) ? value : []).map(({ type, id }) => [type, id]));
-const countPostpass = (geo) => countOsmPairs((geo.features || []).map((feature) => {
+export const countPostpass = (geo) => countOsmPairs((geo.features || []).map((feature) => {
   const properties = feature.properties || {};
   return [postpassType(properties), properties.osm_id ?? properties.id];
 }));
@@ -98,7 +95,7 @@ const outputFormat = (query) => {
   return format?.toLowerCase() || "xml";
 };
 export const parseResponse = (text, contentType, engine, query, postpassTextOnly = false, decoded = null, centersOnly = false) => {
-  const postpass = engine === "postpass";
+  const postpass = engine === "postpass" || engine === "qlever";
   const format = postpass ? "json" : outputFormat(query);
   if (postpass && postpassTextOnly) return { geo: null, cnt: null, raw: text, textOnly: true, format: "raw" };
   if (!postpass && ["csv", "custom", "popup"].includes(format)) return { geo: null, cnt: null, raw: text, textOnly: true, format };
@@ -111,10 +108,9 @@ export const parseResponse = (text, contentType, engine, query, postpassTextOnly
       throw Error("Respuesta JSON inválida" + (postpass ? " de Postpass" : ""));
     }
     if (postpass && (value?.type !== "FeatureCollection" || !Array.isArray(value.features))) throw Error("Postpass no devolvió un GeoJSON FeatureCollection");
-    if (postpass) originalPostpass.set(value, text);
-    return { geo: postpass ? value : (centersOnly || hasOnlyCenters(value)) ? convertOverpassCenters(value) : convertOverpass(value), cnt: postpass ? countPostpass(value) : count(value), raw: text, timestamp: postpass ? value.postpass_properties?.timestamp : value.osm3s?.timestamp_osm_base };
+    return { postpass, geo: postpass ? value : (centersOnly || hasOnlyCenters(value)) ? convertOverpassCenters(value) : convertOverpass(value), cnt: postpass ? countPostpass(value) : count(value), raw: text, timestamp: postpass ? value.postpass_properties?.timestamp : value.osm3s?.timestamp_osm_base };
   }
   const value = new DOMParser().parseFromString(text, "text/xml");
   if (value.querySelector("parsererror")) throw Error("Respuesta XML inválida");
-  return { geo: convertOverpass(text), cnt: count(value), raw: text, timestamp: value.querySelector("osm > meta[osm_base]")?.getAttribute("osm_base") };
+  return { postpass, geo: convertOverpass(text), cnt: count(value), raw: text, timestamp: value.querySelector("osm > meta[osm_base]")?.getAttribute("osm_base") };
 };

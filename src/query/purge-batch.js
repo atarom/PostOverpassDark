@@ -1,5 +1,5 @@
 import { getIdentifier, normalizeOsmType } from "../export/osm-identifiers.js";
-import { countOsmPairs, updateOriginalPostpassGeoJSON } from "./response.js";
+import { countOsmPairs, countPostpass } from "./response.js";
 export const purgeResponseBatch = (raw, postpass, identifiers, indices) => {
   if (postpass) {
     const value = JSON.parse(raw);
@@ -7,7 +7,7 @@ export const purgeResponseBatch = (raw, postpass, identifiers, indices) => {
     const removed = new Set(indices);
     if ([...removed].some((index) => !Number.isInteger(index) || index < 0 || index >= value.features.length)) throw Error("Entidad Postpass no encontrada");
     value.features = value.features.filter((feature, index) => !removed.has(index));
-    const cnt = countOsmPairs(value.features.map(({ properties = {} }) => [normalizeOsmType(properties.osm_type || properties.type), properties.osm_id ?? properties.id]));
+    const cnt = countPostpass(value);
     return { raw: JSON.stringify(value), removed: removed.size, cnt };
   }
   const targets = new Set(identifiers.map(({ type, id }) => `${normalizeOsmType(type) || type}/${id}`));
@@ -48,6 +48,5 @@ export const purgeResult = (result, selected) => {
   if (!postpass && !updated.removed) throw Error("Los objetos no figuran en la respuesta original");
   const excluded = new Set(indices);
   const nextGeo = { ...geo, features: geo.features.filter((feature, index) => !excluded.has(index)) };
-  if (postpass) updateOriginalPostpassGeoJSON(nextGeo, updated.raw);
   return { result: { ...result, raw: updated.raw, cnt: updated.cnt, geo: nextGeo }, indices, removed: updated.removed };
 };

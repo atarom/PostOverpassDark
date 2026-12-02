@@ -1,6 +1,4 @@
-import { QLEVER_ENDPOINT } from "../core/servers.js";
-import { POSTPASS_PRESETS } from "./presets-postpass.js";
-const QLEVER_PRESETS = [
+export const QLEVER_PRESETS = [
   { title: "Elementos con automatic=* en España", description: "Elementos contenidos en la relación administrativa de España (1311341), con geometría y etiquetas OSM disponibles. Sin límite de resultados.", query: `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
 PREFIX geo: <http://www.opengis.net/ont/geosparql#>
 PREFIX ogc: <http://www.opengis.net/rdf#>
@@ -208,7 +206,7 @@ SELECT (COUNT(DISTINCT ?osm) AS ?total) WHERE {
   ?osm osmkey:amenity "drinking_water" .
 }` }
 ];
-const createSparqlMode = (deps) => {
+export const createSparqlMode = (deps) => {
   const { StreamLanguage, HighlightStyle, syntaxHighlighting, tags: t, Prec } = deps;
   const lang = StreamLanguage.define({
     tokenTable: { variableName: t.variableName, propertyName: t.propertyName, url: t.url },
@@ -240,100 +238,4 @@ const createSparqlMode = (deps) => {
   });
   const highlight = HighlightStyle.define([{ tag: t.keyword, color: "#b8e4ff", fontWeight: "700" }, { tag: t.variableName, color: "#e7a18b" }, { tag: t.propertyName, color: "#ff79c6" }, { tag: [t.url, t.string], color: "#b5dc9f" }, { tag: t.number, color: "#f4d391" }, { tag: t.meta, color: "#bd93f9" }, { tag: t.comment, color: "#859e8c" }]);
   return Prec.highest([lang, syntaxHighlighting(highlight)]);
-};
-export const installQLeverUI = (deps) => {
-  const { EditorView, Compartment, StateEffect } = deps;
-  const endpoint = document.getElementById("endpoint");
-  const editorNode = document.querySelector("#query .cm-editor");
-  const list = document.getElementById("presetList");
-  const panel = document.getElementById("presetPanel");
-  const toggle = document.getElementById("presetToggle");
-  if (!endpoint || !editorNode || !list || !panel || !toggle) return;
-  const view = EditorView.findFromDOM(editorNode);
-  if (!view) return;
-  const mode = new Compartment();
-  const sparqlMode = createSparqlMode(deps);
-  const getQuery = () => view.state.doc.toString();
-  const setQuery = (query) => { if (getQuery() !== query) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: query } }); };
-  const engine = () => endpoint.value === QLEVER_ENDPOINT ? "qlever" : endpoint.selectedOptions[0]?.dataset.engine === "postpass" ? "postpass" : "overpass";
-  const drafts = { qlever: QLEVER_PRESETS[0].query, postpass: POSTPASS_PRESETS[0]?.query ?? "" };
-  let previous = engine();
-  let previousSqlButtons = [];
-  let active = false;
-  let sqlNeedsRestore = previous === "qlever";
-  let pending = false;
-  let scheduled = false;
-  const isQLeverList = () => list.firstElementChild?.dataset.qlever === "true";
-  const updateSelected = () => {
-    if (!isQLeverList()) return;
-    const query = getQuery().trim();
-    for (const [index, button] of [...list.children].entries()) button.setAttribute("aria-pressed", String(QLEVER_PRESETS[index]?.query.trim() === query));
-  };
-  const renderPresets = () => {
-    if (isQLeverList()) { updateSelected(); return; }
-    previousSqlButtons = [...list.children];
-    list.replaceChildren(...QLEVER_PRESETS.map((preset) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "preset-item";
-      button.dataset.qlever = "true";
-      const title = document.createElement("span");
-      title.className = "preset-item-title";
-      title.textContent = preset.title;
-      const description = document.createElement("span");
-      description.className = "preset-item-description";
-      description.textContent = preset.description;
-      button.append(title, description);
-      button.addEventListener("click", () => {
-        setQuery(preset.query);
-        updateSelected();
-        panel.hidden = true;
-        toggle.setAttribute("aria-expanded", "false");
-        toggle.focus();
-      });
-      return button;
-    }));
-    updateSelected();
-  };
-  const sync = () => {
-    const next = engine();
-    if (next === "qlever") {
-      if (!active) { active = true; sqlNeedsRestore = true; view.dispatch({ effects: mode.reconfigure(sparqlMode) }); }
-      renderPresets();
-    } else {
-      if (active) { active = false; view.dispatch({ effects: mode.reconfigure([]) }); }
-      if (isQLeverList() && next === "postpass") {
-        list.replaceChildren(...previousSqlButtons);
-        for (const button of list.children) button.setAttribute("aria-pressed", String(POSTPASS_PRESETS[Number(button.dataset.index)]?.query.trim() === getQuery().trim()));
-      }
-    }
-    previous = next;
-  };
-  const schedule = () => {
-    if (scheduled || pending) return;
-    scheduled = true;
-    queueMicrotask(() => { scheduled = false; if (!pending) sync(); });
-  };
-  view.dispatch({ effects: StateEffect.appendConfig.of([mode.of([]), EditorView.updateListener.of((update) => { if (update.docChanged) schedule(); })]) });
-  endpoint.addEventListener("change", () => {
-    const from = previous;
-    const next = engine();
-    if (from === next) return;
-    if (from === "qlever" || from === "postpass") drafts[from] = getQuery();
-    pending = true;
-    queueMicrotask(() => {
-      pending = false;
-      if (engine() !== next) { sync(); return; }
-      if (next === "qlever") setQuery(drafts.qlever);
-      else if (next === "postpass" && sqlNeedsRestore) { setQuery(drafts.postpass); sqlNeedsRestore = false; }
-      sync();
-      if (next === "qlever" || next === "postpass" && from === "qlever") {
-        const status = document.getElementById("status");
-        if (status) status.textContent = `Modo ${next === "qlever" ? "QLever SPARQL" : "Postpass SQL"} listo para ejecutar.`;
-      }
-    });
-  }, true);
-  if (previous === "postpass") drafts.postpass = getQuery();
-  if (previous === "qlever" && !location.hash && getQuery() === drafts.postpass) setQuery(drafts.qlever);
-  sync();
 };

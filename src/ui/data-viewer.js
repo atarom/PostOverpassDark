@@ -1,10 +1,9 @@
 import { loadStylesheet, downloadBlob } from "../core/utils.js";
-import { originalPostpassGeoJSON } from "../query/response.js";
 loadStylesheet(new URL("./data-viewer.css", import.meta.url).href);
 const PAGE_SIZE = 51200;
 const FEATURES_PER_PAGE = 10;
 const yieldTask = () => new Promise((resolve) => setTimeout(resolve, 0));
-export const createDataViewer = ({ data, dataView, dataOutput, copyButton, getGeo }) => {
+export const createDataViewer = ({ data, dataView, dataOutput, copyButton, getGeo, geoText }) => {
   const tools = dataView.parentElement;
   tools.classList.add("pod-data-tools");
   const showButton = document.createElement("button");
@@ -53,11 +52,9 @@ export const createDataViewer = ({ data, dataView, dataOutput, copyButton, getGe
   processing.append(box);
   document.body.append(processing);
   let active = null;
-  let generation = 0;
   const views = { raw: { shown: false, page: 0, content: "" }, geojson: { shown: false, page: 0, content: "" } };
   const mode = () => dataView.value;
   const geoFeatures = () => Array.isArray(getGeo()?.features) ? getGeo().features : [];
-  const geoText = () => originalPostpassGeoJSON(getGeo());
   const pages = (key) => key === "raw" ? Math.max(1, Math.ceil((data.raw || "").length / PAGE_SIZE)) : geoText() !== null ? Math.max(1, Math.ceil(geoText().length / PAGE_SIZE)) : Math.max(1, Math.ceil(geoFeatures().length / FEATURES_PER_PAGE));
   const available = (key) => key === "geojson" ? Boolean(getGeo()) : Boolean(data[key]);
   const resetMessage = () => { message.hidden = true; message.textContent = ""; };
@@ -67,7 +64,6 @@ export const createDataViewer = ({ data, dataView, dataOutput, copyButton, getGe
     message.style.color = error ? "var(--d)" : "var(--ok)";
   };
   const cancel = () => {
-    generation++;
     if (active) {
       active.abort.abort();
       active.worker?.terminate();
@@ -79,7 +75,7 @@ export const createDataViewer = ({ data, dataView, dataOutput, copyButton, getGe
   const run = async (label, action) => {
     if (active) return;
     resetMessage();
-    const job = { abort: new AbortController(), worker: null, id: ++generation };
+    const job = { abort: new AbortController(), worker: null };
     active = job;
     for (const node of [showButton, copyButton, downloadButton, previous, next]) node.disabled = true;
     const timer = setTimeout(() => {
@@ -253,11 +249,6 @@ export const createDataViewer = ({ data, dataView, dataOutput, copyButton, getGe
     downloadBlob(blob, filename(key), 30000);
     feedback("Descarga preparada.");
   });
-  const resetPreview = (key) => {
-    cancel();
-    if (views[key]) views[key] = { shown: false, page: 0, content: "" };
-    resetMessage();
-  };
   const reset = () => {
     cancel();
     for (const key of Object.keys(views)) views[key] = { shown: false, page: 0, content: "" };
@@ -269,5 +260,5 @@ export const createDataViewer = ({ data, dataView, dataOutput, copyButton, getGe
   downloadButton.addEventListener("click", () => void download());
   dismiss.addEventListener("click", () => { processing.hidden = true; });
   sync();
-  return { show, copy, reset, resetPreview };
+  return { show, copy, reset };
 };

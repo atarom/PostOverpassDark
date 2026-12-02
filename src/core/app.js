@@ -5,10 +5,9 @@ import { storage } from "./storage.js";
 import { createOverpassRequester } from "../query/overpass-de-request.js";
 import { createSimpleEditor, buildSimpleQuery, buildSimpleTemplate } from "../query/simple-query.js";
 import { createSimpleAreaInput, applySimpleArea } from "../query/simple-area.js";
-import { QLEVER_ENDPOINT } from "./servers.js";
-import { installQLeverUI } from "../query/qlever-ui.js";
+import { QLEVER_PRESETS } from "../query/qlever-ui.js";
 import { createEditor } from "../query/editor.js";
-import { createQueryPreparer, isPostpassTextOnly, freezeSpatial } from "../query/query.js";
+import { createQueryPreparer, isTextOnlyQuery, freezeSpatial } from "../query/query.js";
 import { normalizeIdLists } from "../query/id-lists.js";
 import { readResponseJson, parseResponse, responseError, errorStatusHtml, OSM_TYPES } from "../query/response.js";
 import { purgeResult } from "../query/purge-batch.js";
@@ -28,7 +27,8 @@ import { POSTPASS_PRESETS } from "../query/presets-postpass.js";
 loadStylesheet(new URL("../ui/config-panel.css", import.meta.url).href);
 loadStylesheet(new URL("../query/simple-area.css", import.meta.url).href);
 const STORE = { endpoint: "postoverpassdark:endpoint", wrap: "postoverpassdark:wrap", mode: "postoverpassdark:render", heat: "postoverpassdark:heat", areas: "postoverpassdark:geocode-areas" };
-const PRESETS = { overpass: OVERPASS_PRESETS, postpass: POSTPASS_PRESETS };
+const PRESETS = { overpass: OVERPASS_PRESETS, postpass: POSTPASS_PRESETS, qlever: QLEVER_PRESETS };
+const MODE_LABELS = { overpass: "Overpass QL", postpass: "Postpass SQL", qlever: "QLever SPARQL" };
 const initializeApp = (deps) => {
   const [status, dataOutput, dataView, runButton, endpoint, overlay, overlayLog, copyButton, queryNode, wrapLines, renderMode, presetToggle, presetPanel, presetList] = "status dataOutput dataView runBtn endpoint ov ovLog copyDataBtn query wrapLines renderMode presetToggle presetPanel presetList".split(" ").map($);
   const endpoints = [...endpoint.options].map((option) => option.value);
@@ -38,8 +38,11 @@ const initializeApp = (deps) => {
   if (endpoints.includes(savedEndpoint)) endpoint.value = savedEndpoint;
   wrapLines.value = wrap;
   renderMode.value = mode;
-  const getEngine = () => endpoint.selectedOptions[0]?.dataset.engine === "postpass" ? "postpass" : "overpass";
-  const defaults = { overpass: PRESETS.overpass[0]?.query ?? "", postpass: PRESETS.postpass[0]?.query ?? "" };
+  const getEngine = () => {
+    const engine = endpoint.selectedOptions[0]?.dataset.engine;
+    return Object.hasOwn(PRESETS, engine) ? engine : "overpass";
+  };
+  const defaults = Object.fromEntries(Object.entries(PRESETS).map(([engine, presets]) => [engine, presets[0]?.query ?? ""]));
   let editor;
   let busy = false;
   let cooldown;
@@ -122,7 +125,6 @@ const initializeApp = (deps) => {
   const getPolygon = mapController.bboxTool.getPolygon;
   const isWorld = mapController.bboxTool.isWorld;
   const searchBounds = () => bboxBounds(getCustomBBox() ?? visibleBBox(map,deps.ol));
-  const actualEngine = () => endpoint.value === QLEVER_ENDPOINT ? "qlever" : editor.getEngine();
   cooldown = createQueryCooldown({ editor: { getQuery: getActiveQuery }, endpoint, map, ol: deps.ol, button: runButton, isBusy: () => busy, getMode: () => queryMode, getCustomBBox, getPolygon, getArea: getSimpleArea });
   cfgToggle.onclick = () => togglePanel(panels[1]);
   document.addEventListener("pointerdown", (event) => {
@@ -138,11 +140,11 @@ const initializeApp = (deps) => {
   const sharedAdvancedQuery = (text,engine) => getCustomBBox() || /\{\{\s*pod:searchArea\s*\}\}/i.test(text) || engine === "postpass" && /\{\{\s*bbox\s*\}\}/i.test(text) ? freezeSpatial(text,engine,searchBounds(),getPolygon(),!getCustomBBox(),isWorld()) : text;
   const shareState = (query, autoRun = true) => {
     const [longitude, latitude] = deps.ol.proj.toLonLat(map.getView().getCenter());
-    return { query: query ?? (queryMode === "simple" ? buildSimpleQuery(getActiveQuery(),actualEngine(),searchBounds(),getPolygon(),isWorld()) : sharedAdvancedQuery(getActiveQuery(),actualEngine())), longitude: ((longitude + 180) % 360 + 360) % 360 - 180, latitude, zoom: map.getView().getZoom(), endpoint: endpoint.value, heatMode: renderMode.value === "heat", heat: mapController.getHeat(), autoRun };
+    return { query: query ?? (queryMode === "simple" ? buildSimpleQuery(getActiveQuery(),editor.getEngine(),searchBounds(),getPolygon(),isWorld()) : sharedAdvancedQuery(getActiveQuery(),editor.getEngine())), longitude: ((longitude + 180) % 360 + 360) % 360 - 180, latitude, zoom: map.getView().getZoom(), endpoint: endpoint.value, heatMode: renderMode.value === "heat", heat: mapController.getHeat(), autoRun };
   };
   createShareDialog({ getState: shareState, resolveQuery: (signal) => {
     const areaName = queryMode === "simple" ? getSimpleArea() : "";
-    return areaName ? namedSimpleQuery(getActiveQuery(), actualEngine(), areaName, signal) : undefined;
+    return areaName ? namedSimpleQuery(getActiveQuery(), editor.getEngine(), areaName, signal) : undefined;
   } });
   let bookmarkRun = null;
   let bookmarkRevision = 0;
@@ -257,8 +259,8 @@ const initializeApp = (deps) => {
   const idsObserver = new MutationObserver(syncIdsToggle);
   idsActions.forEach((button) => idsObserver.observe(button, { attributes: true, attributeFilter: ["disabled"] }));
   syncIdsToggle();
-  const preparer = createQueryPreparer({ map, storage, areaStoreKey: STORE.areas, log: ui.log, getCustomBBox, getPolygon, isWorld });
-  const overpassRequester = createOverpassRequester(storage);
+  const preparer = createQueryPreparer({ map, ol: deps.ol, storage, areaStoreKey: STORE.areas, log: ui.log, getCustomBBox, getPolygon, isWorld });
+  const overpassRequester = createOverpassRequester(storage, deps.ol);
   let controller;
   let timer;
   let runSeq = 0;
@@ -311,10 +313,10 @@ const initializeApp = (deps) => {
     ageTimer = setTimeout(refreshDataAge, 60000 - ((Date.now() - date) % 60000) + 35);
   };
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshDataAge(); });
-  const textResult = (result, start) => {
+  const textResult = (result, start, engine) => {
     const time = elapsed(start);
     dataView.value = "raw";
-    ui.setStatus(`<strong>Respuesta textual recibida</strong><br>Formato: ${esc(result.format.toUpperCase())} · Tiempo: ${time}`, "ok");
+    ui.setStatus(`<strong>Respuesta textual recibida</strong><br>Formato: ${esc(result.format.toUpperCase())} · Tiempo: ${time}`, "ok", engine === "qlever");
     ui.show();
     showTab("data");
     ui.log(`Respuesta ${result.format.toUpperCase()} recibida\nSin representación en el mapa\nTiempo: ${time}`);
@@ -333,10 +335,10 @@ const initializeApp = (deps) => {
     const done = [hasResults ? "Mapa actualizado" : `Consulta${postpass ? " Postpass" : ""} completada correctamente`, hasOSM ? `${result.cnt.total} elementos OSM` : hasResults ? `${featureCount} resultados Postpass` : `Sin resultados${postpass ? "" : " OSM"}`, ...(hasOSM ? counts.map(([label, count]) => `${label}: ${count}`) : []), ...(!postpass || hasOSM ? [`GeoJSON: ${featureCount}`] : []), `Tiempo: ${time}`].join("\n");
     return { summary, done };
   };
-  const geoResult = (result, start, postpass) => {
-    currentResult = { ...result, postpass, time: elapsed(start) };
+  const geoResult = (result, start) => {
+    const { postpass } = result;
+    currentResult = { ...result, time: elapsed(start) };
     josm.setData(true);
-    ui.setGeojson(result.geo);
     analysis.setData(result.geo, { silent: true });
     ui.log(`${postpass ? "GeoJSON recibido" : "Conversión GeoJSON completada"}\nDibujando ${result.geo.features.length} entidades GeoJSON…`);
     mapController.draw(result.geo, { filters: analysis.options() });
@@ -362,8 +364,7 @@ const initializeApp = (deps) => {
       else mapController.purge(indices, result.geo, filters);
       resultsList.replaceData(result.geo, filters);
       analysis.refreshShapeReference(filters, true);
-      ui.setOriginal(result.raw);
-      ui.setGeojson(result.geo);
+      ui.setResultData(result);
       const loaded = result.geo.features.length > 0;
       josm.setData(loaded);
       idsToPod.setData(loaded);
@@ -397,8 +398,8 @@ const initializeApp = (deps) => {
     const runMode = queryMode;
     const areaName = runMode === "simple" ? getSimpleArea() : "";
     const queryText = getActiveQuery();
-    const runEngine = editor.getEngine();
-    const postpassTextOnly = runMode === "advanced" && runEngine === "postpass" && isPostpassTextOnly(queryText);
+    const engine = editor.getEngine();
+    const textOnly = runMode === "advanced" && isTextOnlyQuery(queryText, engine);
     const url = endpoint.value;
     const start = performance.now();
     const active = new AbortController();
@@ -409,20 +410,19 @@ const initializeApp = (deps) => {
     timer = null;
     ui.overlayOpen("Preparando consulta…");
     try {
-      const engine = url === QLEVER_ENDPOINT ? "qlever" : runEngine;
       const namedQuery = areaName ? await namedSimpleQuery(queryText, engine, areaName, active.signal, ui.log) : null;
       const template = runMode === "simple" ? namedQuery ?? buildSimpleTemplate(queryText,engine) : null;
       const sharedQuery = runMode === "simple" ? namedQuery ?? buildSimpleQuery(queryText,engine,searchBounds(),getPolygon(),isWorld()) : sharedAdvancedQuery(queryText,engine);
-      const query = normalizeIdLists(runMode === "simple" ? sharedQuery : await preparer.prep(queryText, active.signal, runEngine), engine);
+      const query = normalizeIdLists(runMode === "simple" ? sharedQuery : await preparer.prep(queryText, active.signal, engine), engine);
       if (runId !== runSeq) return;
       if (template !== null && editor.getQuery() !== template) editor.setQuery(template);
-      if (runEngine === "overpass") {
+      if (engine === "overpass") {
         const timeout = query.match(/\[\s*timeout\s*:\s*(\d+)\s*\]/i);
         if (timeout) timer = setTimeout(() => active.abort(abortError("Tiempo de espera agotado")), Number(timeout[1]) * 1000);
       }
-      ui.log(`Consulta ${runEngine === "postpass" ? "Postpass" : "Overpass"} preparada\nEnviando consulta…`);
+      ui.log(`Consulta ${MODE_LABELS[engine]} preparada\nEnviando consulta…`);
       const body = new URLSearchParams({ data: query });
-      if (postpassTextOnly) body.set("options[geojson]", "false");
+      if (textOnly) body.set("options[geojson]", "false");
       bookmarkRun = { query: sharedQuery, endpoint: url };
       updateBookmark(0);
       cooldown.start(queryText, url, runMode, areaName);
@@ -437,7 +437,7 @@ const initializeApp = (deps) => {
         error.overpass = queryError;
         throw error;
       }
-      const result = parseResponse(text, contentType, runEngine, query, postpassTextOnly, decoded, runMode === "simple");
+      const result = parseResponse(text, contentType, engine, query, textOnly, decoded, runMode === "simple");
       if (!result.textOnly && !Array.isArray(result.geo?.features)) throw Error("GeoJSON no válido");
       overpassRequester.remember(url, body, response);
       map.getView().cancelAnimations();
@@ -447,15 +447,13 @@ const initializeApp = (deps) => {
       josm.reset();
       analysis.clear();
       resultsList.clear();
-      ui.resetData();
-      ui.data.query = query;
-      ui.setOriginal(result.raw);
+      ui.setResultData(result, query);
       if (result.textOnly) {
-        textResult(result, start);
+        textResult(result, start, engine);
         return;
       }
       const rebase = cooldown.locked();
-      geoResult(result, start, runEngine === "postpass");
+      geoResult(result, start);
       cooldown.rebaseAfterFit(queryText, url, rebase, runMode, areaName);
     } catch (error) {
       if (runId !== runSeq) return;
@@ -488,7 +486,7 @@ const initializeApp = (deps) => {
     if (next !== editor.getEngine()) {
       editor.setMode(next);
       renderPresets();
-      ui.setStatus(`Modo <strong>${next === "postpass" ? "Postpass SQL" : "Overpass QL"}</strong> listo para ejecutar.`);
+      ui.setStatus(`Modo <strong>${MODE_LABELS[next]}</strong> listo para ejecutar.`);
       showTab("status");
     }
     cooldown.sync();
@@ -571,7 +569,6 @@ const boot = async () => {
   try {
     const deps = await loadDependencies();
     initializeApp(deps);
-    requestAnimationFrame(() => installQLeverUI(deps));
     button.disabled = false;
     status.textContent = "Pulsa Ejecutar o Ctrl+Intro para ejecutar la consulta.";
   } catch (error) {

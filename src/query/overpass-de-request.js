@@ -1,18 +1,17 @@
-import { QLEVER_ENDPOINT } from "../core/servers.js";
+import { QLEVER_ENDPOINT, DEFAULT_ENDPOINT } from "../core/servers.js";
 import { requestQLever } from "./qlever.js";
-const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
 const KEY = "postoverpassdark:overpass-api.de";
 const CACHE_MS = 300000;
 const MIN_INTERVAL_MS = 3000;
 const BACKOFF_MS = 30000;
 const MAX_CACHE_ENTRIES = 4;
 const MAX_CACHE_CHARS = 2000000;
-export const createOverpassRequester = (storage) => {
+export const createOverpassRequester = (storage, ol) => {
   const cache = new Map();
   const read = async (url, body, signal) => {
-    if (url === QLEVER_ENDPOINT) return requestQLever(url, body, signal);
+    if (url === QLEVER_ENDPOINT) return requestQLever(url, body, signal, fetch, ol);
     const options = { method: "POST", body, signal, cache: "no-store" };
-    if (url !== OVERPASS_URL) {
+    if (url !== DEFAULT_ENDPOINT) {
       const response = await fetch(url, options);
       return { status: response.status, statusText: response.statusText, contentType: response.headers.get("content-type") || "", text: await response.text() };
     }
@@ -32,7 +31,7 @@ export const createOverpassRequester = (storage) => {
     return { status: response.status, statusText: response.statusText, contentType: response.headers.get("content-type") || "", text: await response.text() };
   };
   const remember = (url, body, response) => {
-    if (url !== OVERPASS_URL || response.cached || response.text.length > MAX_CACHE_CHARS) return;
+    if (url !== DEFAULT_ENDPOINT || response.cached || response.text.length > MAX_CACHE_CHARS) return;
     const query = body.get("data");
     if (!query) return;
     cache.delete(query);

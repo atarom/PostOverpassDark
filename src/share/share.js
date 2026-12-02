@@ -1,4 +1,4 @@
-import { PUBLIC_SERVERS, DEFAULT_ENDPOINT, QLEVER_ENDPOINT } from "../core/servers.js";
+import { PUBLIC_SERVERS, DEFAULT_ENDPOINT } from "../core/servers.js";
 import { DEFAULT_HEAT, loadStylesheet } from "../core/utils.js";
 import { decodeIdLists } from "./ids-codec.js";
 import { normalizeIdLists } from "../query/id-lists.js";
@@ -128,7 +128,7 @@ const decodeData = (bytes) => {
   if (!query.trim()) throw Error("El enlace no contiene una consulta");
   return { query, longitude, latitude, zoom, endpoint, heatMode: Boolean(flags & 2), heat, autoRun: !(flags & 1) };
 };
-const shareEngine = state => state.endpoint === QLEVER_ENDPOINT ? "qlever" : PUBLIC_SERVERS.find(server => server.url === state.endpoint)?.engine ?? "overpass";
+const shareEngine = state => PUBLIC_SERVERS.find(server => server.url === state.endpoint)?.engine ?? "overpass";
 export const encodeShareDetailed = async (state) => {
   const bytes = encodeData({ ...state, query: normalizeIdLists(state.query, shareEngine(state)) });
   let encoded = `a${toBase64(bytes)}`;
