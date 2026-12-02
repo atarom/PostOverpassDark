@@ -1,7 +1,7 @@
-#map .pod-eli-panel { z-index: 5; flex-direction: column; gap: 8px; width: 340px; max-height: min(640px, calc(100cqh - 18px)); padding: 12px; color: #dce8df; font: 12px/1.4 system-ui, sans-serif; }
+#map .pod-eli-panel { z-index: 5; flex-direction: column; gap: 8px; width: 340px; max-height: min(640px, calc(100cqh - 18px)); padding: 12px; color: #dce8df; font: 12px/1.4 var(--sans); }
 #map .pod-eli-head { position: sticky; top: -12px; z-index: 1; display: flex; align-items: center; justify-content: space-between; min-height: 28px; background: #101c16; font-size: 14px; }
 #map .pod-eli-head strong { font-weight: 650; }
-#map .pod-eli-head .pod-eli-close { flex: 0 0 30px; width: 30px; height: 30px; margin: 0; font: 22px/1 system-ui, sans-serif; }
+#map .pod-eli-head .pod-eli-close { flex: 0 0 30px; width: 30px; height: 30px; margin: 0; font: 22px/1 var(--sans); }
 #map .pod-eli-panel label { font-weight: 550; }
 #map .pod-eli-panel input[type="search"], #map .pod-eli-list { width: 100%; margin: 0; border: 1px solid #355040; border-radius: 3px; background: #0b1511; color: #e5efe7; font: inherit; }
 #map .pod-eli-panel input[type="search"] { min-height: 34px; padding: 5px 8px; }
@@ -12,7 +12,7 @@
 #map .pod-eli-row > button { margin: 0; border: 0; border-radius: 0; background: transparent; color: #dce8df; font: inherit; cursor: pointer; }
 #map .pod-eli-row .pod-eli-layer { flex: 1 1 auto; min-width: 0; padding: 6px 7px; text-align: left; overflow-wrap: anywhere; }
 #map .pod-eli-row .pod-eli-layer[aria-pressed="true"] { background: #304e38; color: #e5ffe8; }
-#map .pod-eli-row .pod-eli-star { flex: 0 0 34px; min-height: 32px; color: #9db9a4; font: 20px/1 system-ui, sans-serif; }
+#map .pod-eli-row .pod-eli-star { flex: 0 0 34px; min-height: 32px; color: #9db9a4; font: 20px/1 var(--sans); }
 #map .pod-eli-row .pod-eli-star[aria-pressed="true"] { color: #e5ce81; }
 #map .pod-eli-status { color: #a5bcad; min-height: 16px; }
 #map .pod-eli-image-layer { filter: var(--pod-eli-image-filter, none); mix-blend-mode: var(--pod-eli-image-blend, normal); }

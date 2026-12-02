@@ -1,7 +1,15 @@
 @charset "UTF-8";
-:root { --bg: #0a1511; --p: #111e18; --p2: #1b2d24; --p3: #0a1410; --pop: #13221b; --ph: #203127; --b: #32483a; --b2: #47634f; --t: #e1eae2; --m: #a3b6a8; --a: #a0d2ae; --ah: #bee4bb; --d: #ed9986; --ok: #8ad6a3; --r: 8px; --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+@font-face { font-family: OpenMono; src: url("./fonts/OpenMono-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: OpenMono; src: url("./fonts/OpenMono-Medium.woff2") format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: OpenMono; src: url("./fonts/OpenMono-SemiBold.woff2") format("woff2"); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: OpenMono; src: url("./fonts/OpenMono-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: OpenMono; src: url("./fonts/OpenMono-ExtraBold.woff2") format("woff2"); font-weight: 800; font-style: normal; font-display: swap; }
+@font-face { font-family: OpenMono; src: url("./fonts/OpenMono-Black.woff2") format("woff2"); font-weight: 900; font-style: normal; font-display: swap; }
+@font-face { font-family: OpenMono; src: url("./fonts/OpenMono-Italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
+:root { --bg: #0a1511; --p: #111e18; --p2: #1b2d24; --p3: #0a1410; --pop: #13221b; --ph: #203127; --b: #32483a; --b2: #47634f; --t: #e1eae2; --m: #a3b6a8; --a: #a0d2ae; --ah: #bee4bb; --d: #ed9986; --ok: #8ad6a3; --r: 8px; --mono: OpenMono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; --sans: var(--mono); }
 * { box-sizing: border-box; }
 html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: var(--bg); color: var(--t); font-family: var(--sans); }
+button, input, select, textarea, pre, code, kbd, samp { font-family: var(--sans); }
 .app { display: grid; grid-template-columns: var(--sidebar-width, 430px) 8px minmax(0, 1fr); width: 100vw; height: 100dvh; }
 .side { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; overflow: hidden; background: var(--p); border-right: 0; }
 .pan, .status, .tools { background: var(--p); }
@@ -216,7 +224,7 @@ button:disabled, select:disabled, input:disabled { opacity: 0.55; cursor: not-al
 .josm-message { margin-top: 6px; font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
 .josm-message:empty { display: none; }
 .josm-message.err { color: #ff9289; }
-.action-bar .cfg-toggle { margin-left: 0; font: 25px/1 "Segoe UI Symbol", "Noto Sans Symbols 2", sans-serif; color: var(--m); }
+.action-bar .cfg-toggle { margin-left: 0; font: 25px/1 OpenMono, "Segoe UI Symbol", "Noto Sans Symbols 2", sans-serif; color: var(--m); }
 .action-bar .cfg-toggle span { position: relative; top: -2px; }
 .action-bar .preset-toggle { margin-left: auto; font-size: 11px; color: var(--m); }
 .action-bar :is(.cfg-toggle, .preset-toggle, .pod-ids-toggle)[aria-expanded="true"] { border-color: var(--a); background: #304e38; color: var(--ah); }
@@ -319,7 +327,7 @@ button:disabled, select:disabled, input:disabled { opacity: 0.55; cursor: not-al
 .pod-ids-head, .wg-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--b); }
 #query { position: relative; }
 #queryLoading { position: absolute; inset: 0; z-index: 1; padding: 8px 10px; background: #0e1713; color: var(--m); font: 13px var(--mono); }
-#idsToPodProgress { position: fixed; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 10000; width: min(340px, calc(100vw - 24px)); padding: 12px; border: 1px solid var(--b2, #47634f); border-radius: 6px; background: var(--p, #111e18); color: var(--t, #e1eae2); box-shadow: 0 4px 18px #0008; font: 13px system-ui, sans-serif; pointer-events: none; }
+#idsToPodProgress { position: fixed; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 10000; width: min(340px, calc(100vw - 24px)); padding: 12px; border: 1px solid var(--b2, #47634f); border-radius: 6px; background: var(--p, #111e18); color: var(--t, #e1eae2); box-shadow: 0 4px 18px #0008; font: 13px var(--sans); pointer-events: none; }
 #idsToPodProgress[hidden] { display: none; }
 #idsToPodProgressText { display: block; font-weight: 700; overflow-wrap: anywhere; }
 #idsToPodProgressTrack { height: 7px; margin-top: 9px; border-radius: 3px; background: #2d4636; overflow: hidden; }

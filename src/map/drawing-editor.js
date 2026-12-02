@@ -83,7 +83,7 @@ const createAreaCounters = ({ ol, map, source }) => {
   const add = (geometry) => {
     const element = document.createElement("div");
     element.className = "pod-selection-count";
-    Object.assign(element.style, { padding: "4px 7px", background: "#17261edb", border: "1px solid #b0cda1", borderRadius: "4px", color: "#e8f4e2", font: "700 12px system-ui", whiteSpace: "nowrap", pointerEvents: "none", boxShadow: "0 2px 8px #0009" });
+    Object.assign(element.style, { padding: "4px 7px", background: "#17261edb", border: "1px solid #b0cda1", borderRadius: "4px", color: "#e8f4e2", font: "700 12px var(--sans)", whiteSpace: "nowrap", pointerEvents: "none", boxShadow: "0 2px 8px #0009" });
     element.textContent = "0";
     element.setAttribute("role", "status");
     element.setAttribute("aria-live", "polite");
