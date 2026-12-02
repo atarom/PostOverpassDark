@@ -55,3 +55,4 @@ Aplicación web estática en JavaScript con módulos ES y Web Workers, sin proce
 - [osm2geojson-lite](https://github.com/tibetty/osm2geojson-lite) — conversión de respuestas OSM a GeoJSON.
 - [Nominatim](https://nominatim.org/) — resolución de áreas para `{{geocodeArea:...}}`.
 - [Tag2Link](https://github.com/JOSM/tag2link) — plantillas de enlaces para etiquetas OSM ([claves disponibles](https://taginfo.openstreetmap.org/projects/tag2link#tags)).
+- [OpenMono](https://openmono.com/) — Monospaced typeface by Anomaly.
