@@ -12,26 +12,6 @@
       href="https://cdn.jsdelivr.net/npm/ol@10.11.0/ol.css"
     />
     <link rel="stylesheet" href="./style.css" />
-    <style>
-#query { position: relative; }
-#queryLoading { position: absolute; inset: 0; z-index: 1; padding: 8px 10px; background: #0e1713; color: var(--m); font: 13px var(--mono); }
-#idsToPodProgress { position: fixed; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 10000; width: min(340px, calc(100vw - 24px)); padding: 12px; border: 1px solid var(--b2, #47634f); border-radius: 6px; background: var(--p, #111e18); color: var(--t, #e1eae2); box-shadow: 0 4px 18px #0008; font: 13px system-ui, sans-serif; pointer-events: none; }
-#idsToPodProgress[hidden] { display: none; }
-#idsToPodProgressText { display: block; font-weight: 700; overflow-wrap: anywhere; }
-#idsToPodProgressTrack { height: 7px; margin-top: 9px; border-radius: 3px; background: #2d4636; overflow: hidden; }
-#idsToPodProgressTrack::before { content: ""; display: block; width: 35%; height: 100%; background: var(--a, #a0d2ae); border-radius: 3px; animation: ids-to-pod-progress 1.3s ease-in-out infinite alternate; }
-#idsToPodProgressClose { display: none; margin-top: 8px; pointer-events: auto; }
-#idsToPodProgress[data-phase="error"] { color: var(--d, #ed9986); }
-#idsToPodProgress[data-phase="error"] #idsToPodProgressTrack { display: none; }
-#idsToPodProgress[data-phase="error"] #idsToPodProgressClose { display: block; }
-@keyframes ids-to-pod-progress {
-  from { transform: translateX(0); }
-  to { transform: translateX(185%); }
-}
-@media (prefers-reduced-motion: reduce) {
-  #idsToPodProgressTrack::before { animation: none; width: 100%; opacity: .6; }
-}
-    </style>
     <script type="importmap">
 {
   "imports": {

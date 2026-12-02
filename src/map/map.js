@@ -1,4 +1,7 @@
 import { createQueryBBox } from "./query-bbox.js";
+import { createDrawingEditor } from "./drawing-editor.js";
+import { createEliBasemaps } from "./eli-basemaps.js";
+import { MISSING_NUMBER, DEFAULT_FILTER_VARS, FILTER, OUTLIER_ACTIVE, styleColor, filterVariables, matchesFilter, GLOW_FILTER } from "./filters.js";
 import { geometryInsideArea, circleRing, formatDistance } from "./geometry.js";
 import { esc, val, DEFAULT_HEAT, loadStylesheet } from "../core/utils.js";
 import { featureTags, matchesTagValue, numericValue, compilePatterns } from "../analysis/analysis.js";
@@ -73,22 +76,6 @@ const collectPopupHits = (source, coordinate, resolution, isMatch, preferred) =>
   if (preferredIndex != null) hits.set(preferredIndex, -1);
   return [...hits].sort((a, b) => a[1] - b[1] || b[0] - a[0]).map(([index]) => index);
 };
-const MISSING_NUMBER = -1e20;
-const PASS = ["all", ["!=", ["get", "podValue"], MISSING_NUMBER], ["between", ["get", "podValue"], ["var", "minEle"], ["var", "maxEle"]]];
-const BAD = ["any", ["==", ["get", "podValue"], MISSING_NUMBER], ["<", ["get", "podValue"], ["var", "minEle"]], [">", ["get", "podValue"], ["var", "maxEle"]]];
-const GEOMETRY_PASS = ["any", ["==", ["var", "geometryEnabled"], 0], ["all", ["!=", ["get", "podGeomValue"], -1], ["between", ["get", "podGeomValue"], ["var", "minGeom"], ["var", "maxGeom"]]]];
-const OUTLIER_VALUE = ["all", ["!=", ["get", "podValue"], MISSING_NUMBER], ["any", ["<", ["get", "podValue"], ["var", "outlierMin"]], [">", ["get", "podValue"], ["var", "outlierMax"]]]];
-const OUTLIER_PASS = ["any", ["!=", ["var", "outlierMode"], 2], OUTLIER_VALUE];
-const SPATIAL_RARE = ["all", [">=", ["get", "podSpatial"], 0], [">", ["get", "podSpatial"], ["var", "spatialThreshold"]]];
-const SPATIAL_PASS = ["any", ["<", ["var", "spatialMode"], 2], ["all", ["==", ["var", "spatialMode"], 2], SPATIAL_RARE], ["all", ["==", ["var", "spatialMode"], 3], [">=", ["get", "podSpatial"], 0], ["!", SPATIAL_RARE]]];
-const SPATIAL_ACTIVE = ["all", [">", ["var", "spatialMode"], 0], SPATIAL_RARE];
-const OUTLIER_ACTIVE = ["all", ["==", ["var", "outlierMode"], 1], OUTLIER_VALUE];
-const FILTER = ["all", [">=", ["get", "podColor"], 0], ["any", ["==", ["var", "numericEnabled"], 0], ["==", ["var", "showErrors"], 1], PASS], GEOMETRY_PASS, OUTLIER_PASS, SPATIAL_PASS];
-const PACKED_COLOR = ["get", "podColor"];
-const RED = ["case", SPATIAL_ACTIVE, 244, OUTLIER_ACTIVE, 237, ["all", ["==", ["var", "numericEnabled"], 1], BAD], 239, ["floor", ["/", PACKED_COLOR, 65536]]];
-const GREEN = ["case", SPATIAL_ACTIVE, 98, OUTLIER_ACTIVE, 153, ["all", ["==", ["var", "numericEnabled"], 1], BAD], 132, ["floor", ["%", ["/", PACKED_COLOR, 256], 256]]];
-const BLUE = ["case", SPATIAL_ACTIVE, 100, OUTLIER_ACTIVE, 134, ["all", ["==", ["var", "numericEnabled"], 1], BAD], 145, ["%", PACKED_COLOR, 256]];
-const styleColor = (alpha) => ["color", RED, GREEN, BLUE, alpha];
 export const createMapController = ({ ol, storage, heatStoreKey, renderMode, heatElements }) => {
   const { config, radius, intensity, opacity, weight, palette, radiusValue, intensityValue, opacityValue, weightValue, reset } = heatElements;
   const { Map: OlMap, View, Feature, Overlay, format: { GeoJSON }, geom: { Point }, layer: { Tile, WebGLVector, Heatmap }, source: { OSM, Vector }, proj: { fromLonLat } } = ol;
@@ -98,7 +85,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     const saved = JSON.parse(storage.getItem(heatStoreKey) || "{}");
     heat = { intensity: valid(saved.intensity, 0.25, 3, 1), radius: valid(saved.radius, 0.25, 3, 1), opacity: valid(saved.opacity, 0, 1, 0.88), weight: valid(saved.weight, 0.1, 5, 1), palette: COLORS[saved.palette] ? saved.palette : "default" };
   } catch {}
-  const vars = { minEle: -1000000, maxEle: 1000000, numericEnabled: 0, showErrors: 0, minGeom: 0, maxGeom: 0, geometryEnabled: 0, outlierMode: 0, outlierMin: 0, outlierMax: 0, spatialMode: 0, spatialThreshold: 0 };
+  const vars = DEFAULT_FILTER_VARS;
   const vectorSource = new Vector({ wrapX: false });
   const heatSource = new Vector({ wrapX: false });
   const glowStyleVars = { ...vars };
@@ -110,10 +97,8 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     builder.addAttribute("a_podSpatial", "float");
     for (const key of Object.keys(glowStyleVars)) builder.addUniform(`u_${key}`, "float");
     builder.setSymbolSizeExpression("vec2(28.0)");
-    builder.setShapeDiscardExpression("a_podColor < 0.0 || (u_numericEnabled > 0.5 && u_showErrors < 0.5 && (a_podValue == -1.0e20 || a_podValue < u_minEle || a_podValue > u_maxEle)) || (u_geometryEnabled > 0.5 && (a_podGeomValue == -1.0 || a_podGeomValue < u_minGeom || a_podGeomValue > u_maxGeom)) || (u_outlierMode > 1.5 && (a_podValue == -1.0e20 || (a_podValue >= u_outlierMin && a_podValue <= u_outlierMax))) || (u_spatialMode > 1.5 && u_spatialMode < 2.5 && (a_podSpatial < 0.0 || a_podSpatial <= u_spatialThreshold)) || (u_spatialMode > 2.5 && (a_podSpatial < 0.0 || a_podSpatial > u_spatialThreshold))");
-    const outlier = "u_outlierMode > 0.5 && u_outlierMode < 1.5 && a_podValue != -1.0e20 && (a_podValue < u_outlierMin || a_podValue > u_outlierMax)";
-    const spatialOutlier = "u_spatialMode > 0.5 && a_podSpatial >= 0.0 && a_podSpatial > u_spatialThreshold";
-    const invalid = "u_numericEnabled > 0.5 && (a_podValue == -1.0e20 || a_podValue < u_minEle || a_podValue > u_maxEle)";
+    builder.setShapeDiscardExpression(GLOW_FILTER.discard);
+    const { outlier, spatial: spatialOutlier, invalid } = GLOW_FILTER;
     builder.setSymbolColorExpression(`vec4((${spatialOutlier}) ? vec3(244.0, 98.0, 100.0) / 255.0 : ((${outlier}) ? vec3(237.0, 153.0, 134.0) / 255.0 : ((${invalid}) ? vec3(239.0, 132.0, 145.0) / 255.0 : a_podColor)), 0.33 * (1.0 - smoothstep(12.5, 13.5, length((v_texCoord - vec2(0.5)) * v_quadSizePx))))`);
     return { builder, attributes: { podColor: { callback: (feature) => feature.get("podColor") }, podValue: { callback: (feature) => feature.get("podValue") }, podGeomValue: { callback: (feature) => feature.get("podGeomValue") }, podSpatial: { callback: (feature) => feature.get("podSpatial") } }, uniforms: Object.fromEntries(Object.keys(glowStyleVars).map((key) => [`u_${key}`, () => glowStyleVars[key]])) };
   };
@@ -378,8 +363,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     syncAttributes(next);
     syncGeometryAttributes(next.geometryValues);
     syncSpatialAttributes(next.spatialScores);
-    const active = next.numericEnabled && next.numericKey ? 1 : 0;
-    const update = { minEle: Number(next.numericMin) || 0, maxEle: Number(next.numericMax) || 0, numericEnabled: active, showErrors: next.numericShowErrors ? 1 : 0, minGeom: Number(next.geometryMin) || 0, maxGeom: Number(next.geometryMax) || 0, geometryEnabled: next.geometryEnabled ? 1 : 0, outlierMode: next.outlierMode === "only" ? 2 : next.outlierMode === "highlight" ? 1 : 0, outlierMin: Number(next.outlierMin) || 0, outlierMax: Number(next.outlierMax) || 0, spatialMode: next.spatialEnabled ? next.spatialDisplay === "isolated" ? 2 : next.spatialDisplay === "normal" ? 3 : 1 : 0, spatialThreshold: Number(next.spatialThreshold) || 0 };
+    const update = filterVariables(next);
     let changed = false;
     for (const [key, value] of Object.entries(update)) {
       if (lastStyleVars[key] !== value) { lastStyleVars[key] = value; changed = true; }
@@ -390,21 +374,9 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     }
     refreshPopupHits();
   };
-  const isOutlier = (value) => Number.isFinite(value) && value !== MISSING_NUMBER && (value < Number(options.outlierMin) || value > Number(options.outlierMax));
   const hasResultFilter = () => Boolean(geo && (options.onlySelectedKey && options.selectedKey || options.hideOtherValues && options.selectedValue !== null && options.selectedValue !== undefined || options.regexEnabled && options.regexOnly && options.selectedValue == null || options.numericEnabled && options.numericKey && !options.numericShowErrors || options.geometryEnabled || options.outlierMode === "only" || options.spatialEnabled || areaGeometries.length > 0));
   const isResultMatch = (feature, ignoreGeometry = false) => {
-    if (!feature || feature.get("podColor") < 0) return false;
-    if (options.outlierMode === "only" && !isOutlier(feature.get("podValue"))) return false;
-    const spatial = feature.get("podSpatial");
-    if (options.spatialEnabled && options.spatialDisplay === "isolated" && !(spatial >= 0 && spatial > options.spatialThreshold)) return false;
-    if (options.spatialEnabled && options.spatialDisplay === "normal" && !(spatial >= 0 && spatial <= options.spatialThreshold)) return false;
-    const index = feature.get("podIndex");
-    const raw = geo?.features[index];
-    if (!raw) return false;
-    const number = feature.get("podValue");
-    if (options.numericEnabled && options.numericKey && !options.numericShowErrors && (number === MISSING_NUMBER || number < Number(options.numericMin) || number > Number(options.numericMax))) return false;
-    const measure = feature.get("podGeomValue");
-    if (!ignoreGeometry && options.geometryEnabled && (measure === -1 || measure < Number(options.geometryMin) || measure > Number(options.geometryMax))) return false;
+    if (!matchesFilter(feature, lastStyleVars, ignoreGeometry) || !geo?.features[feature.get("podIndex")]) return false;
     if (areaGeometries.length && !areaGeometries.some((area) => geometryInsideArea(feature.getGeometry(), area))) return false;
     return true;
   };
@@ -448,7 +420,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     showPopupHit(0);
     return selectedIndex;
   };
-  const purge = (indices) => {
+  const purge = (indices, collection, filters) => {
     closePopup();
     clearResultSelection();
     for (const index of [...new Set(indices)].sort((a, b) => b - a)) {
@@ -472,6 +444,8 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
       }
       for (let i = low; i < rendered.length; i++) rendered[i].set("podIndex", rendered[i].get("podIndex") - 1, true);
     }
+    geo = collection;
+    applyFilters(filters);
     map.getTargetElement().style.cursor = "";
   };
   const fit = (features) => {
@@ -539,7 +513,8 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
   };
   const measureSource = new Vector({ wrapX: false });
   const measureStyle = { "stroke-color": "#a0d2ae", "stroke-width": 3, "circle-radius": 5, "circle-fill-color": "#a0d2ae", "circle-stroke-color": "#0a1511", "circle-stroke-width": 2 };
-  map.addLayer(new ol.layer.Vector({ source: measureSource, style: measureStyle }));
+  const measureLayer = new ol.layer.Vector({ source: measureSource, style: measureStyle });
+  map.addLayer(measureLayer);
   const measureDraw = new ol.interaction.Draw({ source: measureSource, type: "LineString", style: measureStyle, stopClick: true });
   measureDraw.setActive(false);
   map.addInteraction(measureDraw);
@@ -620,7 +595,8 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
   });
   const circleSource = new Vector({ wrapX: false });
   const circleStyle = { "stroke-color": "#a0d2ae", "stroke-width": 2.5, "fill-color": "rgba(160,210,174,0.11)", "circle-radius": 5, "circle-fill-color": "#a0d2ae", "circle-stroke-color": "#0a1511", "circle-stroke-width": 2 };
-  map.addLayer(new ol.layer.Vector({ source: circleSource, style: circleStyle }));
+  const circleLayer = new ol.layer.Vector({ source: circleSource, style: circleStyle });
+  map.addLayer(circleLayer);
   const circleButton = document.createElement("button");
   circleButton.type = "button";
   circleButton.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><path d="M12 12 19.4 8.8"/></svg>';
@@ -724,7 +700,8 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
   measureButton.addEventListener("click", () => { if (!measuring && areaDrawing) setAreaDrawing(false); setMeasuring(!measuring); });
   const areaSource = new Vector({ wrapX: false });
   const areaStyle = { "stroke-color": "#f4db9b", "stroke-width": 2, "fill-color": "rgba(244,219,155,0.13)", "circle-radius": 5, "circle-fill-color": "#f4db9b", "circle-stroke-color": "#0a1511", "circle-stroke-width": 2 };
-  map.addLayer(new ol.layer.Vector({ source: areaSource, style: areaStyle }));
+  const areaLayer = new ol.layer.Vector({ source: areaSource, style: areaStyle });
+  map.addLayer(areaLayer);
   const areaDraw = new ol.interaction.Draw({ source: areaSource, type: "Polygon", style: areaStyle, stopClick: true });
   areaDraw.setActive(false);
   map.addInteraction(areaDraw);
@@ -759,7 +736,8 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     map.getTargetElement().style.cursor = active ? "crosshair" : "";
     areaControls();
   };
-  areaDraw.on("drawend", ({ feature }) => { areaGeometries.push(feature.getGeometry()); queueMicrotask(() => { setAreaDrawing(false); resultsChanged?.(); }); });
+  const notifySpatialChange = () => { refreshPopupHits(); resultsChanged?.(); };
+  areaDraw.on("drawend", ({ feature }) => { areaGeometries.push(feature.getGeometry()); queueMicrotask(() => { setAreaDrawing(false); notifySpatialChange(); }); });
   areaButton.addEventListener("click", () => setAreaDrawing(!areaDrawing));
   clearAreaButton.addEventListener("click", () => {
     if (!areaGeometries.length) return;
@@ -767,7 +745,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     areaSource.clear();
     areaGeometries.length = 0;
     areaControls();
-    resultsChanged?.();
+    notifySpatialChange();
   });
   areaControls();
   const bboxTool = createQueryBBox({ ol, map, control: zoomControl, isBlocked: () => measuring || circleDrawing || areaDrawing, beforeDraw: () => { if (measuring) setMeasuring(false); if (circleDrawing) setCircleDrawing(false); if (areaDrawing) setAreaDrawing(false); closePopup(); } });
@@ -806,8 +784,8 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     heatLayer.setSource(heatShared ? vectorSource : heatSource);
     heatReady = heatShared;
     if (fitBounds && !resultViewLocked) fit(rendered);
+    applyFilters(filters);
     render();
-    resultsChanged?.();
   };
   const buildHeat = () => {
     if (heatReady) return;
@@ -886,7 +864,9 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     map.getTargetElement().style.cursor = bboxTool.cursorAt(event) || (map.hasFeatureAtPixel(event.pixel, { layerFilter: (layer) => layer === vectorLayer }) ? "pointer" : "");
   });
   const clear = () => { closePopup(); clearResultSelection(); geo = null; rendered = []; heatReady = false; heatShared = false; heatDirty = 0; vectorDirty = false; lastColorSignature = ""; lastNumericKey = undefined; lastGeometryValues = null; lastSpatialFlags = null; regexPatterns = []; vectorSource.clear(true); heatSource.clear(true); heatLayer.setSource(heatSource); };
+  createDrawingEditor({ ol, map, measureLayer, circleLayer, areaLayer, circleButton, onAreaChanged: notifySpatialChange });
+  createEliBasemaps({ ol, map });
   heatUI();
   render();
-  return { map, bboxTool, draw, clear, purge, onPurge: (callback) => { purgeRequested = callback; }, requestResultPurge: (index) => purgeRequested?.(index), render, heatUI, getHeat, setHeat, hasGeo: () => Boolean(geo), applyFilters, hasResultFilter, getShapeReference, getResultSource: () => rendered, isResultMatch, isSelectedResultMatch: () => selectedIndex === null || isResultMatch(featureByIndex(selectedIndex)), clearResultSelection, selectResult, setResultViewLocked, onResultsChanged: (callback) => { resultsChanged = callback; } };
+  return { map, bboxTool, draw, clear, purge, onPurge: (callback) => { purgeRequested = callback; }, requestResultPurge: (index) => purgeRequested?.(index), render, heatUI, getHeat, setHeat, hasGeo: () => Boolean(geo), applyFilters, hasResultFilter, getShapeReference, getResultSource: () => rendered, isResultMatch, getSelectedResultIndex: () => selectedIndex, isSelectedResultMatch: () => selectedIndex === null || isResultMatch(featureByIndex(selectedIndex)), clearResultSelection, selectResult, setResultViewLocked, onResultsChanged: (callback) => { resultsChanged = callback; } };
 };

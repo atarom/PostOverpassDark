@@ -130,14 +130,8 @@ const createAreaCounters = ({ ol, map, source }) => {
   };
   data.on("change", refresh);
 };
-export const createDrawingEditor = ({ ol, map }) => {
-  const layers = map.getLayers().getArray().filter((layer) => layer instanceof ol.layer.Vector && layer.getSource() instanceof ol.source.Vector);
-  if (layers.length < 4) return;
-  const [measureLayer, circleLayer, areaLayer] = layers.slice(-3);
+export const createDrawingEditor = ({ ol, map, measureLayer, circleLayer, areaLayer, circleButton, onAreaChanged }) => {
   const [measureSource, circleSource, areaSource] = [measureLayer, circleLayer, areaLayer].map((layer) => layer.getSource());
-  const toolsPanel = document.getElementById("pod-map-tools-panel");
-  const circleButton = toolsPanel?.querySelector('[aria-label="Medir círculo"]');
-  if (!toolsPanel || !circleButton) return;
   const handles = new ol.source.Vector({ wrapX: false });
   const colors = { vertex: "#a0eac0", center: "#a0eac0", radius: "#ffe39b" };
   const styles = {};
@@ -160,7 +154,6 @@ export const createDrawingEditor = ({ ol, map }) => {
     selected = record;
     handles.changed();
   };
-  const updateSpatialResults = () => document.getElementById("numericErrors")?.dispatchEvent(new Event("change", { bubbles: true }));
   const addHandle = (record, role, coordinate, callback) => {
     const feature = new ol.Feature({ geometry: new ol.geom.Point(coordinate.slice()), record, role });
     const geometry = feature.getGeometry();
@@ -313,7 +306,7 @@ export const createDrawingEditor = ({ ol, map }) => {
   const directCircleDrag = Boolean(ol.interaction.Pointer);
   const modify = new ol.interaction.Modify({ source: handles, pixelTolerance: 17, filter: (feature) => !directCircleDrag || feature.get("record")?.kind !== "circle", insertVertexCondition: () => false, deleteCondition: () => false, condition: (event) => !drawingActive() && (ol.events?.condition?.primaryAction?.(event) ?? event.originalEvent.button === 0), style: new ol.style.Style({ image: new ol.style.Circle({ radius: 11, fill: new ol.style.Fill({ color: "#d8ffd7" }), stroke: new ol.style.Stroke({ color: "#14341e", width: 3 }) }) }) });
   map.addInteraction(modify);
-  modify.on("modifyend", () => { if (selected?.kind === "area") updateSpatialResults(); });
+  modify.on("modifyend", () => { if (selected?.kind === "area") onAreaChanged(); });
   if (directCircleDrag) {
     let dragging = null;
     map.addInteraction(new ol.interaction.Pointer({

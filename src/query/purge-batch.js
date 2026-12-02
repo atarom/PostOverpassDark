@@ -1,5 +1,5 @@
-import { normalizeOsmType } from "../export/osm-identifiers.js";
-import { countOsmPairs } from "./response.js";
+import { getIdentifier, normalizeOsmType } from "../export/osm-identifiers.js";
+import { countOsmPairs, updateOriginalPostpassGeoJSON } from "./response.js";
 export const purgeResponseBatch = (raw, postpass, identifiers, indices) => {
   if (postpass) {
     const value = JSON.parse(raw);
@@ -29,4 +29,25 @@ export const purgeResponseBatch = (raw, postpass, identifiers, indices) => {
   const before = value.elements.length;
   value.elements = value.elements.filter(({ type, id }) => !targets.has(`${type}/${id}`));
   return { raw: JSON.stringify(value), removed: before - value.elements.length, cnt: countOsmPairs(value.elements.map(({ type, id }) => [type, id])) };
+};
+export const purgeResult = (result, selected) => {
+  const { geo, postpass, raw } = result;
+  const identifiers = new Map();
+  const requested = new Set(selected);
+  for (const index of requested) {
+    const item = getIdentifier(geo.features[index]);
+    if (item) identifiers.set(`${item.type}/${item.id}`, item);
+  }
+  const indices = [];
+  for (let i = 0; i < geo.features.length; i++) {
+    const item = getIdentifier(geo.features[i]);
+    if ((postpass && requested.has(i)) || (item && identifiers.has(`${item.type}/${item.id}`))) indices.push(i);
+  }
+  if (!indices.length) return null;
+  const updated = purgeResponseBatch(raw, postpass, [...identifiers.values()], indices);
+  if (!postpass && !updated.removed) throw Error("Los objetos no figuran en la respuesta original");
+  const excluded = new Set(indices);
+  const nextGeo = { ...geo, features: geo.features.filter((feature, index) => !excluded.has(index)) };
+  if (postpass) updateOriginalPostpassGeoJSON(nextGeo, updated.raw);
+  return { result: { ...result, raw: updated.raw, cnt: updated.cnt, geo: nextGeo }, indices, removed: updated.removed };
 };

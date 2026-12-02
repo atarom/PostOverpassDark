@@ -186,7 +186,7 @@ export const createResultsList = ({ container, controller, getIds }) => {
   let paint = 0;
   let first = -1;
   let last = -1;
-  let selected = null;
+  const getSelected = controller.getSelectedResultIndex;
   const idsExporter = createIdsExporter({ getIds });
   const modeNames = { length: "Longitud", area: "Superficie", perimeter: "Perímetro", vertices: "Vértices", shape: "Forma" };
   const availableMetrics = () => [
@@ -262,7 +262,7 @@ export const createResultsList = ({ container, controller, getIds }) => {
     row.type = "button";
     row.className = "pod-result-row";
     row.dataset.position = String(pos);
-    row.setAttribute("aria-pressed", String(index === selected));
+    row.setAttribute("aria-pressed", String(index === getSelected()));
     row.title = ref ? `${name} · ${ref}` : name;
     const info = document.createElement("span");
     info.className = "pod-result-info";
@@ -314,7 +314,7 @@ export const createResultsList = ({ container, controller, getIds }) => {
       first = start;
       last = end;
     } else {
-      for (const row of scroller.querySelectorAll(".pod-result-row")) row.setAttribute("aria-pressed", String(entries[Number(row.dataset.position)] === selected));
+      for (const row of scroller.querySelectorAll(".pod-result-row")) row.setAttribute("aria-pressed", String(entries[Number(row.dataset.position)] === getSelected()));
     }
     upper.style.height = `${start * HEIGHT}px`;
     lower.style.height = `${(entries.length - end) * HEIGHT}px`;
@@ -367,11 +367,11 @@ export const createResultsList = ({ container, controller, getIds }) => {
     if (!collection) {
       amount.textContent = "";
       resetRows("Ejecuta una consulta para ver sus elementos.");
-      if (selected !== null) { controller.clearResultSelection(); selected = null; }
+      if (getSelected() !== null) controller.clearResultSelection();
       idsExporter.refresh();
       return;
     }
-    if (selected !== null && !controller.isSelectedResultMatch()) { controller.clearResultSelection(); selected = null; }
+    if (!controller.isSelectedResultMatch()) controller.clearResultSelection();
     idsExporter.refresh();
     if (visible()) calculate();
     else {
@@ -387,8 +387,7 @@ export const createResultsList = ({ container, controller, getIds }) => {
     filterActive = false;
     dismissed = false;
     direction.value = "asc";
-    selected = null;
-    idsExporter.setData(Boolean(collection));
+    idsExporter.setData(Boolean(collection?.features?.length));
     refresh(nextOpts);
   };
   const clear = () => {
@@ -399,7 +398,6 @@ export const createResultsList = ({ container, controller, getIds }) => {
     keyCollection = null;
     keyCount = -1;
     labelKey.replaceChildren();
-    selected = null;
     filterActive = dismissed = false;
     setVisible(manualOpen);
     idsExporter.setData(false);
@@ -466,7 +464,7 @@ export const createResultsList = ({ container, controller, getIds }) => {
     if (!row) return;
     const index = entries[Number(row.dataset.position)];
     if (index === undefined) return;
-    selected = controller.selectResult(index);
+    const selected = controller.selectResult(index);
     idsExporter.refresh();
     render();
     if (selected !== null && !desktop.matches) { hide(); toggle.focus(); }
@@ -481,8 +479,14 @@ export const createResultsList = ({ container, controller, getIds }) => {
     scroller.scrollTop = Math.max(0, Math.min((entries.length - 1) * HEIGHT, pos * HEIGHT - scroller.clientHeight / 2));
     render(pos);
   });
-  all.onclick = () => { controller.clearResultSelection(true); selected = null; idsExporter.refresh(); render(); };
-  const clearSelected = () => { selected = null; render(); };
+  all.onclick = () => { controller.clearResultSelection(true); idsExporter.refresh(); render(); };
+  const replaceData = (next, nextOpts) => {
+    collection = next;
+    keyCollection = null;
+    keyCount = -1;
+    idsExporter.setData(Boolean(collection?.features?.length));
+    refresh(nextOpts);
+  };
   setVisible(false);
-  return { refresh, setData, clear, clearSelected };
+  return { refresh, setData, replaceData, clear };
 };

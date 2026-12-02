@@ -121,6 +121,7 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
   } });
   const renderValues = () => {
     const counts = countTagValues(collection, key.value, countMode.value);
+    if (selectedValue !== null && !counts.some(([value]) => value === selectedValue)) selectedValue = null;
     valuesLabel.textContent = countMode.value === "word" ? "Palabras únicas" : "Valores únicos";
     virtualValues.setData(counts, selectedValue, countMode.value === "word" ? "Sin palabras." : "Sin valores.");
     valueCopier.setRows(counts);
@@ -256,7 +257,7 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
     updateRegexCounts();
   };
   const histogram = createNumericHistogram({ anchor: numericKey, minInput: numericMin, maxInput: numericMax, getCollection: () => collection, getValue: (feature, name) => numericValue(featureTags(feature)[name]), onRange: () => { numericMinValue.value = numericMin.value; numericMaxValue.value = numericMax.value; emitFrame(); } });
-  const numericRange = () => {
+  const numericRange = (range) => {
     const item = info.numericKeys.find(([name]) => name === numericKey.value);
     const min = item?.[1] ?? 0;
     const max = item?.[2] ?? 1000;
@@ -273,10 +274,11 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
       input.step = String(step);
       input.disabled = !numericEnable.checked || !item;
     }
-    numericMin.value = String(min);
-    numericMax.value = String(max);
-    numericMinValue.value = String(min);
-    numericMaxValue.value = String(max);
+    const clamp = (value, fallback) => Number.isFinite(Number(value)) ? Math.max(min, Math.min(max, Number(value))) : fallback;
+    numericMin.value = String(range ? clamp(range[0], min) : min);
+    numericMax.value = String(range ? clamp(range[1], max) : max);
+    numericMinValue.value = numericMin.value;
+    numericMaxValue.value = numericMax.value;
   };
   const outliers = createOutlierAnalysis({ anchor: numericKey, numericEnable, getCollection: () => collection, getValue: (feature, name) => numericValue(featureTags(feature)[name]), onChange: () => onChange?.(options()) });
   const geometry = createGeometryAnalysis({ anchor: numericKey, onChange: () => onChange?.(options()), getShapeReference });
@@ -381,7 +383,11 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
     updateRegexCounts();
   };
   reset.onclick = resetControls;
-  const setData = (next, silent = false) => {
+  const setData = (next, { silent = false, preserveFilters = false } = {}) => {
+    clearTimeout(timer);
+    cancelAnimationFrame(frame);
+    const previousValue = selectedValue;
+    const previousRange = [numericMin.value, numericMax.value];
     collection = next?.type === "FeatureCollection" && Array.isArray(next.features) ? next : { type: "FeatureCollection", features: [] };
     info = analyzeCollection(collection);
     regexCache = null;
@@ -401,11 +407,19 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
       return option;
     }));
     if (info.numericKeys.some(([name]) => name === oldNumeric)) numericKey.value = oldNumeric;
-    selectedValue = null;
-    numericRange();
+    const sameKey = Boolean(oldKey && key.value === oldKey);
+    const sameNumericKey = Boolean(oldNumeric && numericKey.value === oldNumeric);
+    if (preserveFilters && !sameKey) {
+      onlyKey.checked = false;
+      regexEnable.checked = false;
+    }
+    if (preserveFilters && !sameNumericKey) numericEnable.checked = false;
+    selectedValue = preserveFilters && sameKey ? previousValue : null;
+    numericRange(preserveFilters && sameNumericKey ? previousRange : undefined);
+    histogram.clear();
     histogram.refresh();
     outliers.refresh();
-    geometry.setData(collection);
+    geometry.setData(collection, { preserveFilters });
     spatial.setData(collection);
     renderValues();
     renderRegex();

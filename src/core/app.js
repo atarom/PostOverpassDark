@@ -6,25 +6,28 @@ import { createOverpassRequester } from "../query/overpass-de-request.js";
 import { createSimpleEditor, buildSimpleQuery, buildSimpleTemplate } from "../query/simple-query.js";
 import { createSimpleAreaInput, applySimpleArea } from "../query/simple-area.js";
 import { QLEVER_ENDPOINT } from "./servers.js";
+import { installQLeverUI } from "../query/qlever-ui.js";
 import { createEditor } from "../query/editor.js";
 import { createQueryPreparer, isPostpassTextOnly, freezeSpatial } from "../query/query.js";
 import { normalizeIdLists } from "../query/id-lists.js";
-import { readResponseJson, parseResponse, responseError, errorStatusHtml, updateOriginalPostpassGeoJSON, OSM_TYPES } from "../query/response.js";
-import { purgeResponseBatch } from "../query/purge-batch.js";
+import { readResponseJson, parseResponse, responseError, errorStatusHtml, OSM_TYPES } from "../query/response.js";
+import { purgeResult } from "../query/purge-batch.js";
 import { createMapController } from "../map/map.js";
 import { createUI } from "../ui/ui.js";
-import { createAnalysis, featureTags, matchesTagValue, countTagValues } from "../analysis/analysis.js";
+import { createLayout } from "../ui/layout.js";
+import { createAnalysis, featureTags, matchesTagValue } from "../analysis/analysis.js";
 import { createResultsList } from "../ui/results-list.js";
 import { createJosmExporter } from "../export/josm-export.js";
 import { createIdsToPod } from "../export/ids-to-pod.js";
 import { collectOsmIds, getIdentifier } from "../export/osm-identifiers.js";
-import { encodeShare, encodeShareDetailed, encodeShareContext, decodeShare, sharedFragment, createShareComparison } from "../share/share.js";
-import { $, esc, abortError, bindResize, bindResizeKeys, loadStylesheet } from "./utils.js";
+import { encodeShare, decodeShare, sharedFragment } from "../share/share.js";
+import { createShareDialog } from "../share/share-dialog.js";
+import { $, esc, abortError, loadStylesheet } from "./utils.js";
 import { OVERPASS_PRESETS } from "../query/presets-overpass.js";
 import { POSTPASS_PRESETS } from "../query/presets-postpass.js";
 loadStylesheet(new URL("../ui/config-panel.css", import.meta.url).href);
 loadStylesheet(new URL("../query/simple-area.css", import.meta.url).href);
-const STORE = { endpoint: "postoverpassdark:endpoint", wrap: "postoverpassdark:wrap", mode: "postoverpassdark:render", heat: "postoverpassdark:heat", areas: "postoverpassdark:geocode-areas", sidebar: "postoverpassdark:sidebar-width" };
+const STORE = { endpoint: "postoverpassdark:endpoint", wrap: "postoverpassdark:wrap", mode: "postoverpassdark:render", heat: "postoverpassdark:heat", areas: "postoverpassdark:geocode-areas" };
 const PRESETS = { overpass: OVERPASS_PRESETS, postpass: POSTPASS_PRESETS };
 const initializeApp = (deps) => {
   const [status, dataOutput, dataView, runButton, endpoint, overlay, overlayLog, copyButton, queryNode, wrapLines, renderMode, presetToggle, presetPanel, presetList] = "status dataOutput dataView runBtn endpoint ov ovLog copyDataBtn query wrapLines renderMode presetToggle presetPanel presetList".split(" ").map($);
@@ -132,73 +135,15 @@ const initializeApp = (deps) => {
       item.toggle.focus();
     }
   });
-  const app = document.querySelector(".app");
-  const splitter = $("sidebarResize");
-  const sidebar = app.querySelector(".side");
-  sidebar.id = "podSidebar";
-  const sidebarToggle = document.createElement("button");
-  sidebarToggle.type = "button";
-  sidebarToggle.className = "pod-sidebar-toggle";
-  sidebarToggle.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15m6-10-3 2.5 3 2.5"/></svg>';
-  sidebarToggle.setAttribute("aria-controls", "podSidebar");
-  const sidebarControl = document.createElement("div");
-  sidebarControl.className = "ol-unselectable ol-control pod-sidebar-control";
-  sidebarControl.append(sidebarToggle);
-  map.addControl(new deps.ol.control.Control({ element: sidebarControl }));
-  const setSidebarVisible = (visible) => {
-    app.classList.toggle("pod-sidebar-hidden", !visible);
-    sidebarToggle.setAttribute("aria-expanded", String(visible));
-    const label = visible ? "Ocultar columna lateral" : "Mostrar columna lateral";
-    sidebarToggle.setAttribute("aria-label", label);
-    sidebarToggle.title = label;
-    requestAnimationFrame(() => map.updateSize());
-  };
-  sidebarToggle.onclick = () => setSidebarVisible(app.classList.contains("pod-sidebar-hidden"));
-  setSidebarVisible(true);
-  const savedWidth = Number(storage.getItem(STORE.sidebar));
-  let desiredWidth = Number.isFinite(savedWidth) && savedWidth >= 320 ? savedWidth : 430;
-  const widthLimits = () => ({ min: 320, max: Math.max(320, innerWidth - 340) });
-  const applyWidth = () => {
-    const { min, max } = widthLimits();
-    const width = Math.max(min, Math.min(max, Math.round(desiredWidth)));
-    document.documentElement.style.setProperty("--sidebar-width", `${width}px`);
-    splitter.setAttribute("aria-valuemin", String(min));
-    splitter.setAttribute("aria-valuemax", String(max));
-    splitter.setAttribute("aria-valuenow", String(width));
-    map.updateSize();
-  };
-  const saveWidth = () => storage.setItem(STORE.sidebar, String(Math.round(desiredWidth)));
-  const moveSidebar = (width) => { desiredWidth = width; applyWidth(); };
-  const saveSidebar = () => { desiredWidth = Number(splitter.getAttribute("aria-valuenow")); saveWidth(); };
-  bindResize(splitter, { owner: app, activeClass: "is-resizing", enabled: () => innerWidth > 850, start: () => (event) => moveSidebar(event.clientX - app.getBoundingClientRect().left), save: saveSidebar });
-  bindResizeKeys(splitter, { bounds: widthLimits, move: moveSidebar, save: saveSidebar });
-  splitter.addEventListener("dblclick", () => {
-    desiredWidth = 430;
-    applyWidth();
-    saveWidth();
-  });
-  applyWidth();
-  const [shareDialog, shareAuto, shareUrl, shareCopy, shareMaxResult, shareMessage] = "shareDialog shareAuto shareUrl shareCopy shareMaxResult shareMessage".split(" ").map($);
-  const comparison = createShareComparison((name) => selectShareMethod(name, true));
-  const shareInfo = Object.fromEntries(["Endpoint", "Center", "Zoom", "Mode", "Heat", "Auto", "Query", "Method", "Bytes", "Direct", "Compressed", "Reason"].map((name) => [name, $("shareInfo" + name)]));
-  let shareRevision = 0;
-  let maximumController = null;
-  let shareAreaController = null;
-  const stopShareArea = () => { shareAreaController?.abort(); shareAreaController = null; };
-  const stopMaximum = () => {
-    maximumController?.abort();
-    maximumController = null;
-    comparison.stopContext();
-  };
-  const shareStatus = (value, error = false) => {
-    shareMessage.textContent = value;
-    shareMessage.classList.toggle("err", error);
-  };
   const sharedAdvancedQuery = (text,engine) => getCustomBBox() || /\{\{\s*pod:searchArea\s*\}\}/i.test(text) || engine === "postpass" && /\{\{\s*bbox\s*\}\}/i.test(text) ? freezeSpatial(text,engine,searchBounds(),getPolygon(),!getCustomBBox(),isWorld()) : text;
-  const shareState = (query) => {
+  const shareState = (query, autoRun = true) => {
     const [longitude, latitude] = deps.ol.proj.toLonLat(map.getView().getCenter());
-    return { query: query ?? (queryMode === "simple" ? buildSimpleQuery(getActiveQuery(),actualEngine(),searchBounds(),getPolygon(),isWorld()) : sharedAdvancedQuery(getActiveQuery(),actualEngine())), longitude: ((longitude + 180) % 360 + 360) % 360 - 180, latitude, zoom: map.getView().getZoom(), endpoint: endpoint.value, heatMode: renderMode.value === "heat", heat: mapController.getHeat(), autoRun: shareAuto.checked };
+    return { query: query ?? (queryMode === "simple" ? buildSimpleQuery(getActiveQuery(),actualEngine(),searchBounds(),getPolygon(),isWorld()) : sharedAdvancedQuery(getActiveQuery(),actualEngine())), longitude: ((longitude + 180) % 360 + 360) % 360 - 180, latitude, zoom: map.getView().getZoom(), endpoint: endpoint.value, heatMode: renderMode.value === "heat", heat: mapController.getHeat(), autoRun };
   };
+  createShareDialog({ getState: shareState, resolveQuery: (signal) => {
+    const areaName = queryMode === "simple" ? getSimpleArea() : "";
+    return areaName ? namedSimpleQuery(getActiveQuery(), actualEngine(), areaName, signal) : undefined;
+  } });
   let bookmarkRun = null;
   let bookmarkRevision = 0;
   let bookmarkTimer;
@@ -220,198 +165,24 @@ const initializeApp = (deps) => {
   map.on("pod:bboxchange", () => { cooldown.sync(); updateBookmark(0); });
   for (const name of ["input", "change"]) $("heatCfg").addEventListener(name, () => updateBookmark());
   $("heatReset").addEventListener("click", () => updateBookmark());
-  const setLinkStatus = (url) => shareStatus(`${url.length} caracteres${url.length > 4000 ? " · Enlace largo: algunas aplicaciones pueden recortarlo" : ""}`);
-  const fmt = (value) => value.toLocaleString("es-ES");
-  const shareCandidates = new Map();
-  let shareManual = null;
-  const selectShareMethod = (name, manual = false) => {
-    const candidate = shareCandidates.get(name);
-    if (!candidate) return;
-    if (manual) shareManual = name;
-    const url = new URL(".", location.href);
-    url.hash = `s=${candidate.encoded}`;
-    shareUrl.value = url.href;
-    shareCopy.disabled = false;
-    shareInfo.Method.textContent = `${name} + Base64URL (${candidate.encoded[0]})`;
-    shareInfo.Compressed.previousElementSibling.textContent = "Enlace seleccionado";
-    shareInfo.Compressed.textContent = `${fmt(candidate.encoded.length)} caracteres (${fmt(candidate.compressedBytes)} bytes comprimidos)`;
-    shareInfo.Reason.textContent = shareManual ? `Método seleccionado manualmente: ${name}.` : `Selección automática: ${name} genera el enlace más corto de los métodos calculados.`;
-    setLinkStatus(url.href);
-    comparison.setSelected(name, Boolean(shareManual));
-  };
-  const registerShareCandidates = (candidates) => {
-    for (const candidate of candidates) shareCandidates.set(candidate.name, candidate);
-    const best = [...shareCandidates.values()].sort((a, b) => a.encoded.length - b.encoded.length)[0];
-    if (best) selectShareMethod(shareManual || best.name);
-  };
-  const refreshShare = async () => {
-    const revision = ++shareRevision;
-    stopShareArea();
-    stopMaximum();
-    comparison.reset();
-    shareCandidates.clear();
-    shareManual = null;
-    shareCopy.disabled = true;
-    shareUrl.value = "";
-    shareStatus("Preparando enlace…");
-    try {
-      const areaName = queryMode === "simple" ? getSimpleArea() : "";
-      const activeArea = new AbortController();
-      shareAreaController = activeArea;
-      const namedQuery = areaName ? await namedSimpleQuery(getActiveQuery(), actualEngine(), areaName, activeArea.signal) : undefined;
-      if (revision !== shareRevision || !shareDialog.open) return;
-      if (shareAreaController === activeArea) shareAreaController = null;
-      const state = shareState(namedQuery);
-      const { encoded, info } = await encodeShareDetailed(state);
-      if (revision !== shareRevision || !shareDialog.open) return;
-      const decoded = await decodeShare(encoded);
-      if (revision !== shareRevision || !shareDialog.open) return;
-      const url = new URL(".", location.href);
-      url.hash = `s=${encoded}`;
-      shareUrl.value = url.href;
-      shareCopy.disabled = false;
-      shareInfo.Endpoint.textContent = decoded.endpoint;
-      shareInfo.Center.textContent = `${decoded.latitude.toFixed(6)}, ${decoded.longitude.toFixed(6)} (lat, lon)`;
-      shareInfo.Zoom.textContent = String(decoded.zoom);
-      shareInfo.Mode.textContent = decoded.heatMode ? "Mapa de calor" : "Normal";
-      const paletteNames = { default: "Azul → rojo", warm: "Cálida", cool: "Fría", fire: "Fuego" };
-      shareInfo.Heat.textContent = `Intensidad ${decoded.heat.intensity} · Radio ${decoded.heat.radius} · Opacidad ${decoded.heat.opacity} · Peso ${decoded.heat.weight} · Paleta ${paletteNames[decoded.heat.palette]}`;
-      shareInfo.Auto.textContent = decoded.autoRun ? "Sí" : "No";
-      shareInfo.Query.textContent = decoded.query;
-      shareInfo.Bytes.textContent = `${fmt(info.rawBytes)} bytes`;
-      shareInfo.Direct.textContent = `${fmt(info.directChars)} caracteres`;
-      comparison.setNative(info);
-      registerShareCandidates(info.candidates);
-      void runMaximum(revision, state);
-    } catch (error) {
-      if (revision === shareRevision) { shareStatus(error.message || String(error), true); comparison.setFailure(); }
-    }
-  };
-  const runMaximum = async (revision, state) => {
-    if (!shareUrl.value) return;
-    stopMaximum();
-    const controller = new AbortController();
-    maximumController = controller;
-    const isCurrent = () => revision === shareRevision && shareDialog.open && !controller.signal.aborted;
-    shareMaxResult.textContent = "Calculando POD-Context…";
-    comparison.startContext();
-    try {
-      const start = performance.now();
-      const candidates = await encodeShareContext(state, controller.signal);
-      if (!isCurrent()) return;
-      comparison.setResults("POD-Context", candidates);
-      registerShareCandidates(candidates);
-      const elapsed = ((performance.now() - start) / 1000).toFixed(1);
-      shareMaxResult.textContent = `POD-Context: ${fmt(candidates[0].encoded.length)} car. (${elapsed} s)`;
-    } catch (error) {
-      if (!isCurrent()) return;
-      comparison.setFailure("POD-Context");
-      shareMaxResult.textContent = `POD-Context no disponible: ${error.message || error}`;
-    }
-    if (maximumController === controller) maximumController = null;
-  };
-  $("shareBtn").onclick = () => {
-    $("shareDetails").open = false;
-    shareAuto.checked = true;
-    shareDialog.showModal();
-    refreshShare();
-  };
-  shareAuto.onchange = refreshShare;
-  $("shareClose").onclick = () => shareDialog.close();
-  shareDialog.addEventListener("close", () => { shareRevision++; stopShareArea(); stopMaximum(); });
-  shareUrl.onclick = () => shareUrl.select();
-  shareCopy.onclick = async () => {
-    if (!shareUrl.value) return;
-    try {
-      await navigator.clipboard.writeText(shareUrl.value);
-      shareStatus("Enlace copiado al portapapeles");
-    } catch {
-      shareUrl.focus();
-      shareUrl.select();
-      shareStatus("Copia el enlace seleccionado manualmente");
-    }
-  };
   const ui = createUI({ map, status, dataOutput, dataView, overlay, overlayLog, copyButton });
+  const { showTab } = createLayout({ map, ol: deps.ol, storage, onTab: ui.tab });
   map.on("pod:bboxerror", (event) => { ui.setStatus(`<strong>Zona de búsqueda no válida</strong><br>${esc(event.message)}`, "err"); showTab("status"); });
-  const panelResize = $("panelResize");
-  const side = document.querySelector(".side");
-  const headerPanel = document.querySelector(".pan");
-  const tabStrip = document.querySelector(".tabs");
-  const panelDefaults = { status: 64, data: 250, analysis: 390 };
-  const panelStoreKey = "postoverpassdark:panel-heights";
-  let panelHeights;
-  try {
-    const saved = JSON.parse(storage.getItem(panelStoreKey) || "{}");
-    panelHeights = Object.fromEntries(Object.entries(panelDefaults).map(([name, height]) => [name, Number.isFinite(saved?.[name]) && saved[name] >= (name === "status" ? 64 : 80) ? saved[name] : height]));
-  } catch {
-    panelHeights = { ...panelDefaults };
-  }
-  let activePanel = "status";
-  const mobilePanels = () => matchMedia("(max-width: 850px)").matches;
-  const panelBounds = () => {
-    const minEditor = Math.min(120, Math.max(60, Math.round(side.clientHeight * 0.22)));
-    const available = Math.floor(side.clientHeight - headerPanel.offsetHeight - tabStrip.offsetHeight - panelResize.offsetHeight - minEditor);
-    const minimum = activePanel === "status" ? 64 : 80;
-    const max = Math.max(0, available);
-    return { min: Math.min(minimum, max), max };
-  };
-  const syncPanelHeight = () => {
-    if (mobilePanels()) {
-      side.style.removeProperty("--panel-height");
-      panelResize.tabIndex = -1;
-      return;
-    }
-    panelResize.tabIndex = 0;
-    const { min, max } = panelBounds();
-    const height = Math.round(Math.max(min, Math.min(max, panelHeights[activePanel])));
-    side.style.setProperty("--panel-height", `${height}px`);
-    panelResize.setAttribute("aria-valuemin", String(min));
-    panelResize.setAttribute("aria-valuemax", String(max));
-    panelResize.setAttribute("aria-valuenow", String(height));
-    panelResize.setAttribute("aria-valuetext", `${height} píxeles: ${activePanel === "analysis" ? "Análisis" : activePanel === "data" ? "Datos" : "Estado"}`);
-  };
-  const savePanelHeight = () => storage.setItem(panelStoreKey, JSON.stringify(panelHeights));
-  const movePanel = (height) => {
-    const { min, max } = panelBounds();
-    panelHeights[activePanel] = Math.round(Math.max(min, Math.min(max, height)));
-    syncPanelHeight();
-  };
-  bindResize(panelResize, { owner: side, activeClass: "is-panel-resizing", enabled: () => !mobilePanels(), start: () => (event) => movePanel(side.getBoundingClientRect().bottom - tabStrip.offsetHeight - event.clientY - panelResize.offsetHeight / 2), save: savePanelHeight });
-  bindResizeKeys(panelResize, { bounds: panelBounds, move: movePanel, save: savePanelHeight, vertical: true, enabled: () => !mobilePanels() });
-  panelResize.addEventListener("dblclick", () => {
-    if (mobilePanels()) return;
-    panelHeights[activePanel] = panelDefaults[activePanel];
-    syncPanelHeight();
-    savePanelHeight();
-  });
-  const showTab = (name) => {
-    activePanel = name;
-    syncPanelHeight();
-    ui.tab(name);
-  };
-  syncPanelHeight();
-  new ResizeObserver(syncPanelHeight).observe(headerPanel);
   const groupNodes = (names, prefix = "") => Object.fromEntries(names.split(" ").map((name) => [name, $(prefix ? prefix + name[0].toUpperCase() + name.slice(1) : name)]));
   const analysisElements = { ...groupNodes("key onlyKey countMode values valueTools valueSelectedColor valueOtherColor valueHideOthers summary", "analysis"), ...groupNodes("numericEnable numericKey numericErrors numericMin numericMax numericMinValue numericMaxValue regexEnable regexText regexInsensitive regexOnly regexColors"), reset: $("analysisReset") };
   let resultsList = null;
   const analysis = createAnalysis({ elements: analysisElements, getShapeReference: () => mapController.getShapeReference(), onPurge: ({ key, value, mode }) => purgeByTag(key, value, mode), onChange: (options) => { mapController.applyFilters(options); resultsList?.refresh(options); analysis.refreshShapeReference(options); } });
   mapController.onResultsChanged(() => { resultsList.refresh(analysis.options()); analysis.refreshShapeReference(analysis.options(), true); });
-  let selectedResultIndex = null;
-  let currentGeo = null;
   let currentResult = null;
-  let currentPostpass = false;
-  let currentTime = "";
-  const originalSelectResult = mapController.selectResult;
-  mapController.selectResult = (index) => { selectedResultIndex = originalSelectResult(index); return selectedResultIndex; };
-  const originalClearResultSelection = mapController.clearResultSelection;
-  mapController.clearResultSelection = (...args) => { selectedResultIndex = null; return originalClearResultSelection(...args); };
   const getExportIds = () => {
+    const selectedResultIndex = mapController.getSelectedResultIndex();
+    const geo = currentResult?.geo;
     function* filteredFeatures() {
       for (const feature of mapController.getResultSource()) {
         const index = feature.get("podIndex");
         if (selectedResultIndex !== null && selectedResultIndex !== index) continue;
         if (!mapController.isResultMatch(feature)) continue;
-        const original = currentGeo?.features[index];
+        const original = geo?.features[index];
         if (original) yield original;
       }
     }
@@ -549,9 +320,9 @@ const initializeApp = (deps) => {
     ui.log(`Respuesta ${result.format.toUpperCase()} recibida\nSin representación en el mapa\nTiempo: ${time}`);
     ui.overlayDone();
   };
-  const statusForGeo = (result, postpass) => {
+  const statusForGeo = (result) => {
     const formatter = new Intl.NumberFormat("es-ES");
-    const time = currentTime;
+    const { postpass, time } = result;
     const featureCount = result.geo.features.length;
     const hasOSM = result.cnt.total && (!postpass || featureCount);
     const hasResults = hasOSM || (postpass && featureCount);
@@ -563,20 +334,15 @@ const initializeApp = (deps) => {
     return { summary, done };
   };
   const geoResult = (result, start, postpass) => {
-    currentResult = result;
-    currentPostpass = postpass;
-    currentTime = elapsed(start);
-    currentGeo = result.geo;
-    selectedResultIndex = null;
+    currentResult = { ...result, postpass, time: elapsed(start) };
     josm.setData(true);
     ui.setGeojson(result.geo);
-    analysis.setData(result.geo, true);
+    analysis.setData(result.geo, { silent: true });
     ui.log(`${postpass ? "GeoJSON recibido" : "Conversión GeoJSON completada"}\nDibujando ${result.geo.features.length} entidades GeoJSON…`);
     mapController.draw(result.geo, { filters: analysis.options() });
     idsToPod.setData(true);
-    mapController.applyFilters(analysis.options());
     resultsList.setData(result.geo, analysis.options());
-    const { summary, done } = statusForGeo(result, postpass);
+    const { summary, done } = statusForGeo(currentResult);
     ui.setStatus(summary, "ok");
     refreshDataAge();
     showTab("status");
@@ -584,86 +350,43 @@ const initializeApp = (deps) => {
     ui.overlayDone();
   };
   const purgeItems = (selected, description) => {
-    if (!currentGeo || !currentResult || busy || !selected.length) return;
-    const identifiers = new Map();
-    const requested = new Set(selected);
-    for (const index of selected) {
-      const item = getIdentifier(currentGeo.features[index]);
-      if (item) identifiers.set(`${item.type}/${item.id}`, item);
-    }
-    const indices = [];
-    for (let i = 0; i < currentGeo.features.length; i++) {
-      const item = getIdentifier(currentGeo.features[i]);
-      if ((currentPostpass && requested.has(i)) || (item && identifiers.has(`${item.type}/${item.id}`))) indices.push(i);
-    }
-    if (!indices.length) return;
-    indices.reverse();
+    if (!currentResult || busy || !selected.length) return;
     try {
-      const updated = purgeResponseBatch(currentResult.raw, currentPostpass, [...identifiers.values()], indices);
-      if (!currentPostpass && !updated.removed) throw Error("Los objetos no figuran en la respuesta original");
-      currentResult.raw = updated.raw;
-      currentResult.cnt = updated.cnt;
-      if (indices.length > 100) {
-        const excluded = new Set(indices);
-        currentGeo.features = currentGeo.features.filter((feature, index) => !excluded.has(index));
-      } else for (const position of indices) currentGeo.features.splice(position, 1);
-      if (currentPostpass) updateOriginalPostpassGeoJSON(currentGeo, updated.raw);
-      const previous = analysis.options();
-      const numericRange = [analysisElements.numericMin.value, analysisElements.numericMax.value];
-      const geometryToggle = document.querySelector(".pod-geometry summary input[type=checkbox]");
-      const geometryRange = [...document.querySelectorAll(".pod-geometry input[type=range]")];
-      const geometryValues = geometryRange.map((input) => input.value);
-      const geometryWasActive = Boolean(geometryToggle?.checked);
-      if (indices.length > 100) mapController.draw(currentGeo, { fitBounds: false, filters: previous });
-      else mapController.purge(indices);
-      analysis.setData(currentGeo, true);
-      for (const [input, old] of [[analysisElements.numericMin, numericRange[0]], [analysisElements.numericMax, numericRange[1]]]) if (Number.isFinite(Number(old))) input.value = String(Math.max(Number(input.min), Math.min(Number(input.max), Number(old))));
-      analysisElements.numericMinValue.value = analysisElements.numericMin.value;
-      analysisElements.numericMaxValue.value = analysisElements.numericMax.value;
-      if (previous.selectedValue !== null && previous.selectedKey === analysis.options().selectedKey) {
-        const ordered = countTagValues(currentGeo, previous.selectedKey, previous.countMode);
-        const position = ordered.findIndex(([value]) => value === previous.selectedValue);
-        if (position >= 0) {
-          const button = document.createElement("button");
-          button.type = "button";
-          button.className = "analysis-value";
-          button.dataset.index = String(position);
-          analysisElements.values.append(button);
-          button.click();
-          button.remove();
-        }
-      }
-      if (geometryWasActive && geometryToggle) {
-        geometryRange.forEach((input, i) => { if (geometryValues[i] !== undefined && Number.isFinite(Number(geometryValues[i]))) input.value = String(Math.max(Number(input.min), Math.min(Number(input.max), Number(geometryValues[i])))); });
-        geometryToggle.checked = true;
-        geometryRange[0]?.dispatchEvent(new Event("input"));
-      }
-      mapController.applyFilters(analysis.options());
-      resultsList.clearSelected();
-      resultsList.refresh(analysis.options());
-      ui.setOriginal(updated.raw);
-      ui.setGeojson(currentGeo);
-      const loaded = currentGeo.features.length > 0;
+      const change = purgeResult(currentResult, selected);
+      if (!change) return;
+      const { result, indices, removed } = change;
+      currentResult = result;
+      analysis.setData(result.geo, { silent: true, preserveFilters: true });
+      const filters = analysis.options();
+      if (indices.length > 100) mapController.draw(result.geo, { fitBounds: false, filters });
+      else mapController.purge(indices, result.geo, filters);
+      resultsList.replaceData(result.geo, filters);
+      analysis.refreshShapeReference(filters, true);
+      ui.setOriginal(result.raw);
+      ui.setGeojson(result.geo);
+      const loaded = result.geo.features.length > 0;
       josm.setData(loaded);
       idsToPod.setData(loaded);
       overpassRequester.clearCache();
-      ui.setStatus(statusForGeo(currentResult, currentPostpass).summary, "ok");
-      ui.log(`Purgado de POD: ${description} · ${indices.length} entidades GeoJSON · ${updated.removed} objetos de la respuesta`);
+      ui.setStatus(statusForGeo(result).summary, "ok");
+      refreshDataAge();
+      ui.log(`Purgado de POD: ${description} · ${indices.length} entidades GeoJSON · ${removed} objetos de la respuesta`);
     } catch (error) {
       ui.setStatus(`<strong>No se pudo purgar</strong><br>${esc(error.message || String(error))}`, "err");
     }
   };
   mapController.onPurge((index) => {
-    const feature = currentGeo?.features[index];
+    const feature = currentResult?.geo?.features[index];
     const identifier = getIdentifier(feature);
     if (!identifier) return;
     purgeItems([index], `${identifier.type}/${identifier.id}`);
   });
   const purgeByTag = (key, value, mode = "value") => {
-    if (!currentGeo || !currentResult || busy || !key) return;
+    const geo = currentResult?.geo;
+    if (!geo || busy || !key) return;
     const indices = [];
-    for (let i = 0; i < currentGeo.features.length; i++) {
-      const tags = featureTags(currentGeo.features[i]);
+    for (let i = 0; i < geo.features.length; i++) {
+      const tags = featureTags(geo.features[i]);
       if (value === undefined ? Object.prototype.hasOwnProperty.call(tags, key) : matchesTagValue(tags, key, value, mode)) indices.push(i);
     }
     purgeItems(indices, value === undefined ? `key ${key}` : `${key}=${value || "(vacío)"}`);
@@ -719,9 +442,7 @@ const initializeApp = (deps) => {
       overpassRequester.remember(url, body, response);
       map.getView().cancelAnimations();
       mapController.clear();
-      currentGeo = null;
       currentResult = null;
-      selectedResultIndex = null;
       idsToPod.setData(false);
       josm.reset();
       analysis.clear();
@@ -785,18 +506,6 @@ const initializeApp = (deps) => {
     updateBookmark();
   };
   overlayButton.onclick = () => busy ? stop("Consulta cancelada por el usuario") : ui.overlayClose();
-  const tabNames = ["status", "data", "analysis"];
-  tabNames.forEach((name) => {
-    $(`${name}TabBtn`).onclick = () => showTab(name);
-    $(`${name}TabBtn`).onkeydown = (event) => {
-      if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
-      event.preventDefault();
-      const offset = event.key === "ArrowRight" ? 1 : -1;
-      const next = tabNames[(tabNames.indexOf(name) + offset + tabNames.length) % tabNames.length];
-      showTab(next);
-      $(`${next}TabBtn`).focus();
-    };
-  });
   dataView.onchange = ui.show;
   copyButton.onclick = ui.copy;
   runButton.onclick = run;
@@ -814,7 +523,6 @@ const initializeApp = (deps) => {
       run();
     }
   }, true);
-  addEventListener("resize", () => { applyWidth(); syncPanelHeight(); });
   ui.show();
   const restoreShared = async () => {
     const fragment = sharedFragment();
@@ -863,6 +571,7 @@ const boot = async () => {
   try {
     const deps = await loadDependencies();
     initializeApp(deps);
+    requestAnimationFrame(() => installQLeverUI(deps));
     button.disabled = false;
     status.textContent = "Pulsa Ejecutar o Ctrl+Intro para ejecutar la consulta.";
   } catch (error) {

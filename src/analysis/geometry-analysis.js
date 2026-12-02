@@ -208,6 +208,7 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
   let histogramSource = { features: [] };
   let sorted = {};
   let rangeState = {};
+  let pendingShapeRange = null;
   let mode = "length";
   let frame = 0;
   let shapeFrame = 0;
@@ -320,7 +321,9 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
     sorted.shape = null;
     delete rangeState.shape;
     histogram.clear();
-    syncMode();
+    const restored = pendingShapeRange?.type === shapeType.value ? pendingShapeRange.range : undefined;
+    pendingShapeRange = null;
+    syncMode(restored);
     emit();
   };
   const buttons = MODES.map((entry, index) => {
@@ -373,7 +376,7 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
     const inside = upperBound(list, Number(maxInput.value)) - lowerBound(list, Number(minInput.value));
     status.textContent = mode === "shape" ? `${format.format(shapeCount)} polígonos · ${shapeType.value === "anomaly" ? `${format.format(shapeReferenceCount)} referencia · ` : ""}${format.format(inside)} en rango` : `${format.format(list.length)} geometrías medibles · ${format.format(inside)} en el rango`;
   };
-  const syncMode = () => {
+  const syncMode = (restored) => {
     buttons.forEach((button, i) => {
       const active = MODES[i].key === mode;
       button.classList.toggle("on", active);
@@ -387,7 +390,7 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
     const list = getSorted();
     const min = mode === "shape" && shapeType.value === "anomaly" ? 0 : list[0] ?? 0;
     const max = mode === "shape" && shapeType.value === "anomaly" ? 100 : list.at(-1) ?? 0;
-    const range = mode === "shape" && shapeType.value === "anomaly" ? [Math.max(min, 100 - Number(sensitivity.value)), 100] : rangeState[mode] || [min, max];
+    const range = restored || (mode === "shape" && shapeType.value === "anomaly" ? [Math.max(min, 100 - Number(sensitivity.value)), 100] : rangeState[mode] || [min, max]);
     for (const input of [minInput, maxInput]) {
       input.min = String(min);
       input.max = String(max);
@@ -433,6 +436,7 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
     emit();
   });
   shapeType.onchange = () => {
+    pendingShapeRange = null;
     if (shapeType.value === "anomaly") {
       if (shapeComputed && !shapeScores) requestModel();
       else updateShapeView();
@@ -443,7 +447,7 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
     shapeReferenceSignature = "";
     if (mode === "shape" && shapeComputed && shapeType.value === "anomaly") requestModel();
   };
-  sensitivity.onchange = () => { if (mode === "shape" && shapeType.value === "anomaly" && shapeScores) { syncMode(); emit(); } };
+  sensitivity.onchange = () => { pendingShapeRange = null; if (mode === "shape" && shapeType.value === "anomaly" && shapeScores) { syncMode(); emit(); } };
   enabled.onchange = emit;
   const sliderInput = (left) => {
     if (Number(minInput.value) > Number(maxInput.value)) {
@@ -461,11 +465,14 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
     cancelAnimationFrame(frame);
     enabled.checked = false;
     rangeState = {};
+    pendingShapeRange = null;
     if (metrics && details.open) syncMode();
     if (notify) emit();
   };
   resetButton.onclick = () => reset(true);
-  const setData = (next) => {
+  const setData = (next, { preserveFilters = false } = {}) => {
+    const wasEnabled = preserveFilters && enabled.checked;
+    pendingShapeRange = preserveFilters && mode === "shape" && rangeState.shape ? { type: shapeType.value, range: rangeState.shape.slice() } : null;
     cancelAnimationFrame(frame);
     cancelShape();
     packedShapes = null;
@@ -480,10 +487,10 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
     collection = next?.type === "FeatureCollection" && Array.isArray(next.features) ? next : { features: [] };
     metrics = null;
     sorted = {};
-    rangeState = {};
-    enabled.checked = false;
+    rangeState = preserveFilters ? { ...rangeState } : {};
+    enabled.checked = wasEnabled;
     histogram.clear();
-    if (details.open) { ensureMetrics(); if (mode === "shape") buildShape(); syncMode(); }
+    if (details.open || wasEnabled) { ensureMetrics(); if (mode === "shape") buildShape(); syncMode(); }
     else status.textContent = "Abre el grupo para calcular las medidas.";
   };
   setData(null);
