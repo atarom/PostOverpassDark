@@ -1,7 +1,7 @@
 import { createQueryBBox } from "./query-bbox.js";
 import { createDrawingEditor } from "./drawing-editor.js";
 import { createEliBasemaps } from "./eli-basemaps.js";
-import { MISSING_NUMBER, DEFAULT_FILTER_VARS, FILTER, OUTLIER_ACTIVE, styleColor, filterVariables, matchesFilter, GLOW_FILTER } from "./filters.js";
+import { MISSING_NUMBER, DEFAULT_FILTER_VARS, FILTER, OUTLIER_ACTIVE, styleColor, createFilterScale, filterVariables, matchesFilter, GLOW_FILTER } from "./filters.js";
 import { geometryInsideArea, circleRing, formatDistance } from "./geometry.js";
 import { esc, val, DEFAULT_HEAT, loadStylesheet } from "../core/utils.js";
 import { featureTags, matchesTagValue, numericValue, compilePatterns } from "../analysis/analysis.js";
@@ -247,6 +247,12 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
   let lastNumericKey;
   let lastGeometryValues = null;
   let lastSpatialFlags = null;
+  let scales = {};
+  const setRanks = (key, values) => {
+    const scale = values ? createFilterScale(values) : null;
+    for (let i = 0; i < rendered.length; i++) rendered[i].set(key, scale ? scale.rank(values[i]) : MISSING_NUMBER, true);
+    scales[key] = scale;
+  };
   const lastStyleVars = { ...vars };
   const vectorStyleVars = { ...vars };
   const heatStyleVars = { ...vars };
@@ -320,40 +326,37 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     lastColorSignature = colorSignature;
     lastNumericKey = opts.numericKey;
     if (colorChanged) regexPatterns = opts.regexEnabled ? compilePatterns(opts.regexText || "", opts.regexInsensitive) : [];
-    for (const feature of rendered) {
-      const original = geo.features[feature.get("podIndex")];
-      const tags = featureTags(original);
-      const update = {};
+    const numericValues = numericChanged && opts.numericKey ? new Float64Array(rendered.length) : null;
+    for (let i = 0; i < rendered.length; i++) {
+      const feature = rendered[i];
+      const tags = featureTags(geo.features[feature.get("podIndex")]);
       if (colorChanged) {
         const attrs = basePass(tags, opts, regexPatterns);
-        update.podColor = attrs.keep ? hexPacked(attrs.color) : -1;
+        feature.set("podColor", attrs.keep ? hexPacked(attrs.color) : -1, true);
       }
-      if (numericChanged) {
-        const n = numericValue(tags[opts.numericKey]);
-        update.podValue = Number.isFinite(n) ? n : MISSING_NUMBER;
-      }
-      feature.setProperties(update, true);
+      if (numericValues) numericValues[i] = numericValue(tags[opts.numericKey]);
     }
+    if (numericChanged) setRanks("podValue", numericValues);
     if (!force) notifyVector();
     notifyHeat((colorChanged ? 1 : 0) | (numericChanged ? 2 : 0));
   };
   const syncGeometryAttributes = (values, notify = true) => {
     if (values === lastGeometryValues) return;
     lastGeometryValues = values;
-    for (const feature of rendered) {
+    setRanks("podGeomValue", values ? Float64Array.from(rendered, (feature) => {
       const value = values?.[feature.get("podIndex")];
-      feature.setProperties({ podGeomValue: Number.isFinite(value) ? value : -1 }, true);
-    }
+      return Number.isFinite(value) && value !== -1 ? value : NaN;
+    }) : null);
     if (notify) notifyVector();
     notifyHeat(4);
   };
   const syncSpatialAttributes = (scores, notify = true) => {
     if (scores === lastSpatialFlags) return;
     lastSpatialFlags = scores;
-    for (const feature of rendered) {
+    setRanks("podSpatial", scores ? Float64Array.from(rendered, (feature) => {
       const value = scores?.[feature.get("podIndex")];
-      feature.setProperties({ podSpatial: Number.isFinite(value) ? value : -1 }, true);
-    }
+      return Number.isFinite(value) && value >= 0 ? value : NaN;
+    }) : null);
     if (notify) notifyVector();
     notifyHeat(8);
   };
@@ -363,7 +366,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     syncAttributes(next);
     syncGeometryAttributes(next.geometryValues);
     syncSpatialAttributes(next.spatialScores);
-    const update = filterVariables(next);
+    const update = filterVariables(next, scales);
     let changed = false;
     for (const [key, value] of Object.entries(update)) {
       if (lastStyleVars[key] !== value) { lastStyleVars[key] = value; changed = true; }
@@ -765,6 +768,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     lastNumericKey = undefined;
     lastGeometryValues = null;
     lastSpatialFlags = null;
+    scales = {};
     heatSource.clear(true);
     vectorSource.clear(true);
     for (let i = 0; i < (collection.features || []).length; i++) {
@@ -863,7 +867,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     if (event.dragging || bboxTool.isDrawing() || bboxTool.isEditing() || measuring || circleDrawing || areaDrawing || renderMode.value === "heat") return;
     map.getTargetElement().style.cursor = bboxTool.cursorAt(event) || (map.hasFeatureAtPixel(event.pixel, { layerFilter: (layer) => layer === vectorLayer }) ? "pointer" : "");
   });
-  const clear = () => { closePopup(); clearResultSelection(); geo = null; rendered = []; heatReady = false; heatShared = false; heatDirty = 0; vectorDirty = false; lastColorSignature = ""; lastNumericKey = undefined; lastGeometryValues = null; lastSpatialFlags = null; regexPatterns = []; vectorSource.clear(true); heatSource.clear(true); heatLayer.setSource(heatSource); };
+  const clear = () => { closePopup(); clearResultSelection(); geo = null; rendered = []; heatReady = false; heatShared = false; heatDirty = 0; vectorDirty = false; lastColorSignature = ""; lastNumericKey = undefined; lastGeometryValues = null; lastSpatialFlags = null; scales = {}; regexPatterns = []; vectorSource.clear(true); heatSource.clear(true); heatLayer.setSource(heatSource); };
   createDrawingEditor({ ol, map, measureLayer, circleLayer, areaLayer, circleButton, onAreaChanged: notifySpatialChange });
   createEliBasemaps({ ol, map });
   heatUI();
