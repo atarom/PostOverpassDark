@@ -4,7 +4,7 @@ import { createEliBasemaps } from "./eli-basemaps.js";
 import { MISSING_NUMBER, DEFAULT_FILTER_VARS, FILTER, OUTLIER_ACTIVE, styleColor, createFilterScale, filterVariables, matchesFilter, GLOW_FILTER } from "./filters.js";
 import { geometryInsideArea, circleRing, formatDistance } from "./geometry.js";
 import { esc, val, DEFAULT_HEAT, loadStylesheet } from "../core/utils.js";
-import { featureTags, matchesTagValue, numericValue, compilePatterns } from "../analysis/analysis.js";
+import { featureTags, matchesTagValue, numericValue } from "../analysis/analysis.js";
 import { getOsmReference } from "../export/osm-identifiers.js";
 import { formatTagValue, loadTagLinks } from "./tag-links.js";
 import { ShaderBuilder } from "https://cdn.jsdelivr.net/npm/ol@10.11.0/render/webgl/ShaderBuilder.js/+esm";
@@ -272,7 +272,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     }
     if (changed) glowLayer.changed();
   };
-  let regexPatterns = [];
+  let lastRegexMatches = null;
   let options = {};
   let heatReady = false;
   let heatShared = false;
@@ -304,34 +304,34 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     heatDirty |= mask;
     if (renderMode.value === "heat") flushHeat();
   };
-  const basePass = (tags, opts, patterns) => {
+  const basePass = (tags, opts, index) => {
     if (opts.onlySelectedKey && opts.selectedKey && !Object.prototype.hasOwnProperty.call(tags, opts.selectedKey)) return { keep: 0, color: "" };
     const selected = opts.selectedValue === null || opts.selectedValue === undefined ? null : matchesTagValue(tags, opts.selectedKey, opts.selectedValue, opts.countMode);
     if (selected === false && opts.hideOtherValues) return { keep: 0, color: "" };
     let color = "";
     if (opts.regexEnabled && selected === null) {
-      const value = tags[opts.selectedKey] == null ? "" : String(tags[opts.selectedKey]).trim();
-      const match = value ? patterns.find((entry) => entry.regex.test(value)) : null;
-      if (match) color = opts.regexColors?.[match.source] || "";
+      const match = opts.regexMatches?.[index] ?? -1;
+      if (match >= 0) color = opts.regexColors?.[opts.regexSources[match]] || "";
       else if (opts.regexOnly) return { keep: 0, color: "" };
     }
     if (selected !== null) color = selected ? opts.selectedValueColor || "#4abde1" : opts.otherValueColor || "#708b7a";
     return { keep: 1, color };
   };
   const syncAttributes = (opts, force = false) => {
-    const colorSignature = JSON.stringify([opts.selectedKey, opts.onlySelectedKey, opts.regexEnabled, opts.regexText, opts.regexInsensitive, opts.regexOnly, opts.regexColors, opts.selectedValue, opts.countMode, opts.selectedValueColor, opts.otherValueColor, opts.hideOtherValues]);
-    const colorChanged = force || colorSignature !== lastColorSignature;
+    const colorSignature = JSON.stringify([opts.selectedKey, opts.onlySelectedKey, opts.regexEnabled, opts.regexEnabled && opts.regexOnly, opts.regexEnabled && opts.regexColors, opts.selectedValue, opts.countMode, opts.selectedValueColor, opts.otherValueColor, opts.hideOtherValues]);
+    const regexMatches = opts.regexEnabled ? opts.regexMatches : null;
+    const colorChanged = force || colorSignature !== lastColorSignature || regexMatches !== lastRegexMatches;
     const numericChanged = force || opts.numericKey !== lastNumericKey;
     if (!colorChanged && !numericChanged) return;
     lastColorSignature = colorSignature;
     lastNumericKey = opts.numericKey;
-    if (colorChanged) regexPatterns = opts.regexEnabled ? compilePatterns(opts.regexText || "", opts.regexInsensitive) : [];
+    lastRegexMatches = regexMatches;
     const numericValues = numericChanged && opts.numericKey ? new Float64Array(rendered.length) : null;
     for (let i = 0; i < rendered.length; i++) {
       const feature = rendered[i];
       const tags = featureTags(geo.features[feature.get("podIndex")]);
       if (colorChanged) {
-        const attrs = basePass(tags, opts, regexPatterns);
+        const attrs = basePass(tags, opts, feature.get("podIndex"));
         feature.set("podColor", attrs.keep ? hexPacked(attrs.color) : -1, true);
       }
       if (numericValues) numericValues[i] = numericValue(tags[opts.numericKey]);
@@ -867,7 +867,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     if (event.dragging || bboxTool.isDrawing() || bboxTool.isEditing() || measuring || circleDrawing || areaDrawing || renderMode.value === "heat") return;
     map.getTargetElement().style.cursor = bboxTool.cursorAt(event) || (map.hasFeatureAtPixel(event.pixel, { layerFilter: (layer) => layer === vectorLayer }) ? "pointer" : "");
   });
-  const clear = () => { closePopup(); clearResultSelection(); geo = null; rendered = []; heatReady = false; heatShared = false; heatDirty = 0; vectorDirty = false; lastColorSignature = ""; lastNumericKey = undefined; lastGeometryValues = null; lastSpatialFlags = null; scales = {}; regexPatterns = []; vectorSource.clear(true); heatSource.clear(true); heatLayer.setSource(heatSource); };
+  const clear = () => { closePopup(); clearResultSelection(); geo = null; rendered = []; heatReady = false; heatShared = false; heatDirty = 0; vectorDirty = false; lastColorSignature = ""; lastNumericKey = undefined; lastGeometryValues = null; lastSpatialFlags = null; scales = {}; lastRegexMatches = null; vectorSource.clear(true); heatSource.clear(true); heatLayer.setSource(heatSource); };
   createDrawingEditor({ ol, map, measureLayer, circleLayer, areaLayer, circleButton, onAreaChanged: notifySpatialChange });
   createEliBasemaps({ ol, map });
   heatUI();

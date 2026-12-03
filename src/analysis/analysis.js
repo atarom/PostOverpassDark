@@ -5,6 +5,7 @@ import { createNumericHistogram } from "./numeric-histogram.js";
 import { createGeometryAnalysis } from "./geometry-analysis.js";
 import { createSpatialIsolation } from "./spatial-isolation.js";
 import { createOutlierAnalysis } from "./outlier-analysis.js";
+import { runRegex } from "./regex-job.js";
 const PALETTE = ["#e6194b","#3cb44b","#ffe119","#4363d8","#f58231","#911eb4","#46f0f0","#f032e6","#bcf60c","#fabebe","#008080","#e6beff","#9a6324","#fffac8","#800000","#aaffc3","#808000","#ffd8b1","#000075","#808080","#ffffff","#000000"];
 const RESERVED = new Set(["id","type","relations","meta","osm_id","osm_type","osm_url"]);
 const isObject = (value) => value && typeof value === "object" && !Array.isArray(value);
@@ -56,13 +57,6 @@ const analyzeCollection = (collection) => {
   return { keys, numericKeys };
 };
 const splitRegexPatterns = (raw) => String(raw).split(/\r\n?|\n/).map((value) => value.trim()).filter(Boolean);
-export const compilePatterns = (raw, insensitive) => splitRegexPatterns(raw).flatMap((source) => {
-  try {
-    return [{ source, regex: new RegExp(source, insensitive ? "i" : "") }];
-  } catch {
-    return [];
-  }
-});
 export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference }) => {
   const { key, onlyKey, countMode, values, valueTools, valueSelectedColor, valueOtherColor, valueHideOthers, summary, numericEnable, numericKey, numericErrors, numericMin, numericMax, numericMinValue, numericMaxValue, regexEnable, regexText: regexInput, regexInsensitive, regexOnly, regexColors, reset } = elements;
   const regexText = regexInput;
@@ -97,13 +91,22 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
   regexAdd.className = "pod-regex-add";
   regexAdd.textContent = "+ Añadir regex";
   regexColors.after(regexAdd);
+  const regexAction = document.createElement("button");
+  regexAction.type = "button";
+  regexAction.className = "pod-regex-add";
+  regexAction.hidden = true;
+  const regexStatus = document.createElement("div");
+  regexStatus.className = "pod-regex-count";
+  regexStatus.setAttribute("role", "status");
+  regexStatus.hidden = true;
+  regexAdd.after(regexAction, regexStatus);
   const valuesLabel = values.previousElementSibling;
   valuesLabel.textContent = "Valores únicos";
   valuesLabel.classList.add("analysis-box");
   let collection = { type: "FeatureCollection", features: [] };
   let info = { keys: [], numericKeys: [] };
   const valueCopier = createValueCopier({ label: valuesLabel, getContext: () => ({ key: key.value, total: info.keys.find(([name]) => name === key.value)?.[1] || 0, mode: countMode.value }) });
-  let colors = {};
+  let colors = Object.create(null);
   let selectedValue = null;
   let timer;
   let frame;
@@ -129,44 +132,71 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
     summary.textContent = `${collection.features.length.toLocaleString("es-ES")} entidades · ${info.keys.length.toLocaleString("es-ES")} keys · ${counts.length.toLocaleString("es-ES")} ${countMode.value === "word" ? "palabras" : "valores"}`;
   };
   let regexCache = null;
-  const updateRegexCounts = () => {
+  const invalidateRegex = () => {
+    const previous = regexCache;
+    regexCache = null;
+    previous?.controller?.abort();
+  };
+  const renderRegexCounts = () => {
     const seen = new Set();
-    const rows = [];
-    const patterns = new Map();
     for (const row of regexColors.children) {
       const input = row.querySelector(".pod-regex-input");
       const label = row.querySelector(".pod-regex-count");
       const source = input.value.trim();
-      let error = "";
-      if (source) {
-        if (!patterns.has(source)) {
-          try { patterns.set(source, { regex: new RegExp(source, regexInsensitive.checked ? "i" : ""), count: 0 }); }
-          catch { patterns.set(source, null); }
-        }
-        if (!patterns.get(source)) error = "Expresión no válida";
-        else if (seen.has(source)) error = "Regex duplicada";
-        seen.add(source);
-      }
-      rows.push({ input, label, source, error });
-    }
-    const signature = JSON.stringify([key.value, regexInsensitive.checked, ...patterns.keys()]);
-    if (!regexCache || regexCache.collection !== collection || regexCache.signature !== signature) {
-      if ([...patterns.values()].some(Boolean)) for (const feature of collection.features || []) {
-        const value = textValue(featureTags(feature)[key.value]);
-        if (!value) continue;
-        for (const pattern of patterns.values()) if (pattern?.regex.test(value)) pattern.count++;
-      }
-      regexCache = { collection, signature, counts: new Map([...patterns].map(([source, pattern]) => [source, pattern?.count || 0])) };
-    }
-    for (const { input, label, source, error } of rows) {
-      const count = regexCache.counts.get(source) || 0;
+      const index = regexCache?.sources.indexOf(source) ?? -1;
+      const ready = regexCache?.status === "ready";
+      const error = ready && index >= 0 && !regexCache.valid[index] ? "Expresión no válida" : source && seen.has(source) ? "Regex duplicada" : "";
+      if (source) seen.add(source);
+      const count = ready && index >= 0 ? regexCache.counts[index] : 0;
       input.setAttribute("aria-invalid", String(Boolean(error)));
       label.classList.toggle("is-error", Boolean(error));
-      label.textContent = error || (source ? `${count.toLocaleString("es-ES")} coincidencia${count === 1 ? "" : "s"}` : "Escribe una regex");
+      label.textContent = error || (!source ? "Escribe una regex" : ready ? `${count.toLocaleString("es-ES")} coincidencia${count === 1 ? "" : "s"}` : regexCache?.status === "failed" ? "Sin calcular" : "Pendiente…");
     }
+    const pending = regexCache?.status === "pending";
+    const failed = regexCache?.status === "failed";
+    regexAction.hidden = !pending && !failed;
+    regexAction.textContent = pending ? "Cancelar Regex" : "Reintentar Regex";
+    regexStatus.hidden = !pending && !failed;
+    regexStatus.classList.toggle("is-error", failed);
+    regexStatus.textContent = pending ? "Calculando Regex…" : failed ? `${regexCache.error} · filtro inactivo` : "";
+  };
+  const updateRegexCounts = () => {
+    const sources = [...new Set(splitRegexPatterns(regexText.value))];
+    const name = key.value;
+    const insensitive = regexInsensitive.checked;
+    const signature = JSON.stringify([name, insensitive, sources]);
+    if (regexCache?.collection === collection && regexCache.signature === signature) { renderRegexCounts(); return; }
+    invalidateRegex();
+    const data = collection;
+    const job = { collection: data, signature, sources, status: sources.length ? "pending" : "ready", valid: [], counts: [], matches: null };
+    regexCache = job;
+    renderRegexCounts();
+    if (!sources.length) return;
+    const controller = new AbortController();
+    job.controller = controller;
+    let lastProgress = 0;
+    runRegex({ sources, insensitive, length: data.features.length, readValue: (i) => textValue(featureTags(data.features[i])[name]), signal: controller.signal, onProgress: (position, total) => {
+      if (regexCache !== job || performance.now() - lastProgress < 200) return;
+      lastProgress = performance.now();
+      regexStatus.textContent = `Calculando Regex… ${position.toLocaleString("es-ES")} / ${total.toLocaleString("es-ES")}`;
+    } }).then((result) => {
+      if (regexCache !== job) return;
+      Object.assign(job, result, { status: "ready", controller: null });
+      renderRegexCounts();
+      if (regexEnable.checked) emit();
+    }, (error) => {
+      if (regexCache !== job) return;
+      Object.assign(job, { status: "failed", controller: null, error: error?.name === "AbortError" ? "Regex cancelada" : error?.message || String(error) });
+      renderRegexCounts();
+      if (regexEnable.checked) emit();
+    });
+  };
+  regexAction.onclick = () => {
+    if (regexCache?.status === "pending") regexCache.controller?.abort();
+    else { invalidateRegex(); updateRegexCounts(); emit(); }
   };
   const syncRegexRules = () => {
-    const next = {};
+    const next = Object.create(null);
     const sources = [];
     for (const row of regexColors.children) {
       const source = row.querySelector(".pod-regex-input").value.trim();
@@ -283,7 +313,7 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
   const outliers = createOutlierAnalysis({ anchor: numericKey, numericEnable, getCollection: () => collection, getValue: (feature, name) => numericValue(featureTags(feature)[name]), onChange: () => onChange?.(options()) });
   const geometry = createGeometryAnalysis({ anchor: numericKey, onChange: () => onChange?.(options()), getShapeReference });
   const spatial = createSpatialIsolation({ anchor: document.querySelector(".pod-geometry"), onChange: () => onChange?.(options()) });
-  const options = () => ({ ...geometry.options(), ...spatial.options(), ...outliers.options(), selectedKey: key.value, onlySelectedKey: onlyKey.checked, selectedValue, countMode: countMode.value, selectedValueColor: valueSelectedColor.value, otherValueColor: valueOtherColor.value, hideOtherValues: valueHideOthers.checked, regexEnabled: regexEnable.checked, regexText: regexText.value, regexInsensitive: regexInsensitive.checked, regexOnly: regexOnly.checked, regexColors: colors, numericEnabled: numericEnable.checked, numericKey: numericKey.value, numericMin: numericMin.value, numericMax: numericMax.value, numericShowErrors: numericErrors.checked });
+  const options = () => ({ ...geometry.options(), ...spatial.options(), ...outliers.options(), selectedKey: key.value, onlySelectedKey: onlyKey.checked, selectedValue, countMode: countMode.value, selectedValueColor: valueSelectedColor.value, otherValueColor: valueOtherColor.value, hideOtherValues: valueHideOthers.checked, regexEnabled: regexEnable.checked && regexCache?.status === "ready", regexMatches: regexCache?.matches, regexSources: regexCache?.sources, regexText: regexText.value, regexInsensitive: regexInsensitive.checked, regexOnly: regexOnly.checked, regexColors: colors, numericEnabled: numericEnable.checked, numericKey: numericKey.value, numericMin: numericMin.value, numericMax: numericMax.value, numericShowErrors: numericErrors.checked });
   const emit = () => onChange?.(options());
   const emitFrame = () => {
     cancelAnimationFrame(frame);
@@ -303,6 +333,10 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
   };
   const delayedRegex = () => {
     clearTimeout(timer);
+    const active = regexEnable.checked && regexCache?.status === "ready";
+    invalidateRegex();
+    renderRegexCounts();
+    if (active) emit();
     timer = setTimeout(() => {
       updateRegexCounts();
       emit();
@@ -322,7 +356,7 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
     regexInsensitive.checked = false;
     regexOnly.checked = false;
     regexText.value = "";
-    colors = {};
+    colors = Object.create(null);
     numericRange();
     histogram.refresh();
     outliers.reset();
@@ -365,6 +399,7 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
     emitFrame();
   };
   regexEnable.onchange = () => {
+    if (regexEnable.checked && regexCache?.status === "failed") invalidateRegex();
     if (regexEnable.checked && selectedValue !== null) {
       selectedValue = null;
       renderValues();
@@ -389,8 +424,8 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
     const previousValue = selectedValue;
     const previousRange = [numericMin.value, numericMax.value];
     collection = next?.type === "FeatureCollection" && Array.isArray(next.features) ? next : { type: "FeatureCollection", features: [] };
+    invalidateRegex();
     info = analyzeCollection(collection);
-    regexCache = null;
     const oldKey = key.value;
     key.replaceChildren(...info.keys.map(([name, count]) => {
       const option = document.createElement("option");
@@ -430,7 +465,7 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
     cancelAnimationFrame(frame);
     collection = { type: "FeatureCollection", features: [] };
     info = { keys: [], numericKeys: [] };
-    regexCache = null;
+    invalidateRegex();
     selectedValue = null;
     onlyKey.checked = false;
     valueHideOthers.checked = false;
