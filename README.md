@@ -15,7 +15,8 @@
 
 ### Consultas
 
-- Consultas mediante **Overpass QL** y **Postpass SQL/PostGIS**.
+- Consultas mediante **Overpass QL**, **Postpass SQL/PostGIS** y **QLever SPARQL**.
+- QLever OSM Planet: consultas SPARQL con geometrías WKT convertidas a GeoJSON y resultados tabulares mediante `# POD:TABLE`.
 - Editor con resaltado de sintaxis, autocompletado, búsqueda y presets de ejemplo.
 - Variables compatibles con consultas como `{{bbox}}`, `{{center}}` y `{{geocodeArea:...}}`.
 - Inspección, copia y descarga de la consulta enviada, la respuesta original y el GeoJSON generado.
@@ -40,7 +41,7 @@
 
 - Acceso directo desde los popups a OpenStreetMap, iD, Rapid, Level0 y JOSM.
 - Envío a JOSM mediante Remote Control, exportación de identificadores OSM y apertura de resultados en otra pestaña mediante IDsToPOD.
-- Enlaces compartidos autocontenidos con selección automática del formato más compacto entre Directo, DEFLATE y POD-Context, un compresor propio con codificación adaptativa de identificadores OSM, diccionario de consultas SQL y Overpass, compresión contextual y de repeticiones, sin dependencias externas adicionales y con verificación de integridad.
+- Enlaces compartidos autocontenidos con selección automática del formato más compacto entre Directo, DEFLATE y POD-Context, un compresor propio con codificación adaptativa de identificadores OSM, diccionario de consultas SQL, Overpass y SPARQL, compresión contextual y de repeticiones, sin dependencias externas adicionales y con verificación de integridad.
 
 ## Tecnologías y datos
 
@@ -51,6 +52,7 @@ Aplicación web estática en JavaScript con módulos ES y Web Workers, sin proce
 - [Editor Layer Index](https://github.com/osmlab/editor-layer-index) — catálogo de fuentes cartográficas de terceros.
 - [Overpass API](https://overpass-api.de/) — consultas Overpass QL.
 - [Postpass](https://postpass.geofabrik.de/) — consultas SQL/PostGIS.
+- [QLever OSM Planet](https://qlever.dev/osm-planet) — consultas SPARQL sobre datos OSM.
 - [CodeMirror](https://codemirror.net/) — editor de consultas.
 - [osm2geojson-lite](https://github.com/tibetty/osm2geojson-lite) — conversión de respuestas OSM a GeoJSON.
 - [Nominatim](https://nominatim.org/) — resolución de áreas para `{{geocodeArea:...}}`.
