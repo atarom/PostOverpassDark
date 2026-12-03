@@ -9,7 +9,7 @@ import { QLEVER_PRESETS } from "../query/qlever-ui.js";
 import { createEditor } from "../query/editor.js";
 import { createQueryPreparer, isTextOnlyQuery, freezeSpatial } from "../query/query.js";
 import { normalizeIdLists } from "../query/id-lists.js";
-import { readResponseJson, parseResponse, responseError, errorStatusHtml, OSM_TYPES } from "../query/response.js";
+import { processResponseAsync, errorStatusHtml, OSM_TYPES } from "../query/response.js";
 import { purgeResult } from "../query/purge-batch.js";
 import { createMapController } from "../map/map.js";
 import { createUI } from "../ui/ui.js";
@@ -424,17 +424,14 @@ const initializeApp = (deps) => {
       updateBookmark(0);
       cooldown.start(queryText, url, runMode, areaName);
       const response = await overpassRequester.read(url, body, active.signal);
-      const { text, contentType } = response;
       if (runId !== runSeq) return;
-      ui.log(`Respuesta recibida: HTTP ${response.status}${response.cached ? " (caché)" : ""}`);
-      const decoded = readResponseJson(text, contentType);
-      const queryError = responseError(text, contentType, response.status, response.statusText, decoded);
-      if (queryError) {
-        const error = new Error(queryError.title);
-        error.overpass = queryError;
-        throw error;
-      }
-      const result = parseResponse(text, contentType, engine, query, textOnly, decoded, runMode === "simple");
+      active.signal.throwIfAborted();
+      clearTimeout(timer);
+      timer = null;
+      ui.log(`Respuesta recibida: HTTP ${response.status}${response.cached ? " (caché)" : ""}\nProcesando respuesta…`);
+      const result = await processResponseAsync(response, engine, query, textOnly, runMode === "simple", active.signal, ui.log);
+      if (runId !== runSeq) return;
+      active.signal.throwIfAborted();
       if (!result.textOnly && !Array.isArray(result.geo?.features)) throw Error("GeoJSON no válido");
       overpassRequester.remember(url, body, response);
       map.getView().cancelAnimations();

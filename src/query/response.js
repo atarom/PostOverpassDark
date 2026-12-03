@@ -95,7 +95,7 @@ const outputFormat = (query) => {
   const format = directives.map((directive) => directive.match(/^\[\s*out\s*:\s*(xml|json|csv|custom|popup)\b/i)?.[1]).find(Boolean);
   return format?.toLowerCase() || "xml";
 };
-export const parseResponse = (text, contentType, engine, query, postpassTextOnly = false, decoded = null, centersOnly = false) => {
+export const parseResponse = (text, contentType, engine, query, postpassTextOnly = false, decoded = null, centersOnly = false, ol = globalThis.ol) => {
   if (engine === "qlever") {
     let value;
     try {
@@ -105,7 +105,7 @@ export const parseResponse = (text, contentType, engine, query, postpassTextOnly
     if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("QLever: respuesta JSON inválida.");
     if (value.exception || value.error || value.status === "ERROR") throw Error(`QLever: ${value.exception || value.error || value.message || "error de consulta"}`);
     if (postpassTextOnly) return { geo: null, cnt: null, raw: text, textOnly: true, format: "raw" };
-    const { geo, qleverRows } = sparqlToGeoJSON(value, globalThis.ol);
+    const { geo, qleverRows } = sparqlToGeoJSON(value, ol);
     return { postpass: true, geo, qleverRows, cnt: countPostpass(geo), raw: text };
   }
   const postpass = engine === "postpass";
@@ -126,4 +126,82 @@ export const parseResponse = (text, contentType, engine, query, postpassTextOnly
   const value = new DOMParser().parseFromString(text, "text/xml");
   if (value.querySelector("parsererror")) throw Error("Respuesta XML inválida");
   return { postpass, geo: convertOverpass(text), cnt: count(value), raw: text, timestamp: value.querySelector("osm > meta[osm_base]")?.getAttribute("osm_base") };
+};
+export const processResponse = (response, engine, query, textOnly, centersOnly, ol = globalThis.ol) => {
+  const { text, contentType, status, statusText } = response;
+  const decoded = readResponseJson(text, contentType);
+  const queryError = responseError(text, contentType, status, statusText, decoded);
+  if (queryError) {
+    const error = Error(queryError.title);
+    error.overpass = queryError;
+    throw error;
+  }
+  return parseResponse(text, contentType, engine, query, textOnly, decoded, centersOnly, ol);
+};
+const WORKER_MIN_CHARS = 512 * 1024;
+const processInWorker = (response, engine, query, textOnly, centersOnly, signal) => new Promise((resolve, reject) => {
+  let worker;
+  try { worker = new Worker(new URL("./response-worker.js", import.meta.url), { type: "module" }); }
+  catch { resolve(null); return; }
+  let ready = false;
+  let result = null;
+  let total = 0;
+  let settled = false;
+  const finish = (callback, value) => {
+    if (settled) return;
+    settled = true;
+    signal?.removeEventListener("abort", abort);
+    worker.terminate();
+    callback(value);
+  };
+  const abort = () => finish(reject, signal.reason);
+  const send = (data) => {
+    try { worker.postMessage(data); }
+    catch (error) { finish(reject, error); }
+  };
+  signal?.addEventListener("abort", abort, { once: true });
+  if (signal?.aborted) { abort(); return; }
+  worker.onerror = (event) => {
+    event.preventDefault();
+    if (ready) finish(reject, Error(event.message || "No se pudo procesar la respuesta"));
+    else finish(resolve, null);
+  };
+  worker.onmessageerror = () => finish(reject, Error("No se pudo recibir la respuesta procesada"));
+  worker.onmessage = ({ data }) => {
+    try {
+      if (data.type === "ready") {
+        ready = true;
+        send({ type: "process", response, engine, query, textOnly, centersOnly });
+      } else if (data.type === "unavailable") finish(resolve, null);
+      else if (data.type === "error") {
+        const error = Error(data.message);
+        if (data.overpass) error.overpass = { ...data.overpass, raw: response.text.trim() };
+        finish(reject, error);
+      } else if (data.type === "result") {
+        result = { ...data.result, raw: response.text };
+        total = data.total;
+        if (!total) finish(resolve, result);
+        else send({ type: "next" });
+      } else if (data.type === "batch") {
+        if (result.qleverRows) for (const feature of data.features) Object.setPrototypeOf(feature.properties.tags, null);
+        result.geo.features.push(...data.features);
+        if (data.done) {
+          if (result.geo.features.length !== total) throw Error("Respuesta GeoJSON incompleta");
+          finish(resolve, result);
+        } else send({ type: "next" });
+      }
+    } catch (error) { finish(reject, error); }
+  };
+});
+export const processResponseAsync = async (response, engine, query, textOnly, centersOnly, signal, log = () => {}) => {
+  signal?.throwIfAborted();
+  if (response.text.length >= WORKER_MIN_CHARS && (/json/i.test(response.contentType) || /^\s*[\[{]/.test(response.text))) {
+    if (typeof Worker === "function") {
+      const result = await processInWorker(response, engine, query, textOnly, centersOnly, signal);
+      signal?.throwIfAborted();
+      if (result) return result;
+    }
+    log("Procesamiento en hilo principal: worker no disponible.");
+  }
+  return processResponse(response, engine, query, textOnly, centersOnly);
 };
