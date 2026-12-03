@@ -1,5 +1,6 @@
 import { put, get } from "./arithmetic.js";
 import { findIdLists } from "../query/id-lists.js";
+import { MAX_SHARE_BYTES, checkShareSize } from "./share-limits.js";
 const encoder = new TextEncoder();
 const append = (target, source) => { for (const byte of source) target.push(byte); };
 export const encodeIdLists = (data, query, engine) => {
@@ -34,9 +35,10 @@ export const encodeIdLists = (data, query, engine) => {
     cursor = group.end;
   }
   writeText(query.slice(cursor));
-  return new Uint8Array(output);
+  return output.length <= MAX_SHARE_BYTES ? new Uint8Array(output) : null;
 };
 export const decodeIdLists = (data) => {
+  checkShareSize(data.length);
   const pos = { i: 0 };
   const headerLength = get(data, pos);
   if (headerLength > data.length - pos.i) throw Error("Cabecera de IDs incompleta");
@@ -49,6 +51,7 @@ export const decodeIdLists = (data) => {
   const readLiteral = () => {
     const length = get(data, pos);
     if (length > data.length - pos.i) throw Error("Texto de IDs incompleto");
+    checkShareSize(total + length);
     const bytes = data.subarray(pos.i, pos.i + length);
     pos.i += length;
     parts.push(bytes);
@@ -65,11 +68,13 @@ export const decodeIdLists = (data) => {
       const delta = get(data, pos);
       previous += delta;
       if (delta < 1 || !Number.isSafeInteger(previous)) throw Error("Secuencia de IDs no válida");
-      values.push(String(previous));
+      const value = String(previous);
+      total += value.length + (i ? 1 : 0);
+      checkShareSize(total);
+      values.push(value);
     }
     const bytes = encoder.encode(values.join(","));
     parts.push(bytes);
-    total += bytes.length;
   }
   readLiteral();
   if (pos.i !== data.length) throw Error("Datos de IDs adicionales");

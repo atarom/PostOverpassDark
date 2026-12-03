@@ -2,6 +2,7 @@ import { PUBLIC_SERVERS, DEFAULT_ENDPOINT } from "../core/servers.js";
 import { DEFAULT_HEAT, loadStylesheet } from "../core/utils.js";
 import { decodeIdLists } from "./ids-codec.js";
 import { normalizeIdLists } from "../query/id-lists.js";
+import { MAX_SHARE_CHARS, checkShareSize, transformLimited } from "./share-limits.js";
 const PALETTES = ["default", "warm", "cool", "fire"];
 const HEAT_FIELDS = [["intensity", 20], ["radius", 20], ["opacity", 100], ["weight", 10]];
 const encoder = new TextEncoder();
@@ -33,16 +34,19 @@ const readSigned = (bytes, pos) => {
   return number % 2 ? -(number + 1) / 2 : number / 2;
 };
 const toBase64 = (bytes) => {
+  checkShareSize(bytes.length);
   let value = "";
   for (let i = 0; i < bytes.length; i += 16384) value += String.fromCharCode(...bytes.subarray(i, i + 16384));
   return btoa(value).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 };
 const fromBase64 = (value) => {
-  if (!/^[A-Za-z0-9_-]+$/.test(value) || value.length % 4 === 1) throw Error("El enlace compartido no es válido");
+  if (value.length % 4 === 1) throw Error("El enlace compartido no es válido");
   const decoded = atob(value.replace(/-/g, "+").replace(/_/g, "/"));
-  return Uint8Array.from(decoded, (char) => char.charCodeAt(0));
+  checkShareSize(decoded.length);
+  const bytes = new Uint8Array(decoded.length);
+  for (let i = 0; i < decoded.length; i++) bytes[i] = decoded.charCodeAt(i);
+  return bytes;
 };
-const transform = async (data, stream) => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(stream)).arrayBuffer());
 const encodeData = (state) => {
   const heat = { ...DEFAULT_HEAT, ...state.heat };
   const lon = Math.round(Number(state.longitude) * 1e6);
@@ -52,7 +56,7 @@ const encodeData = (state) => {
   if (typeof state.query !== "string" || !state.query.trim()) throw Error("Escribe una consulta antes de compartir");
   const server = PUBLIC_SERVERS.find((item) => item.url === state.endpoint);
   const endpoint = server?.url ?? DEFAULT_ENDPOINT;
-  const endpointIndex = PUBLIC_SERVERS.find((item) => item.url === endpoint)?.shareId ?? 255;
+  const endpointIndex = server?.shareId;
   let mask = 0;
   const heatValues = HEAT_FIELDS.map(([key, scale], index) => {
     const value = Math.round(Number(heat[key]) * scale);
@@ -68,24 +72,22 @@ const encodeData = (state) => {
   writeSigned(bytes, lon);
   writeSigned(bytes, lat);
   writeVar(bytes, zoom);
-  if (flags & 4) {
-    bytes.push(endpointIndex);
-    if (endpointIndex === 255) {
-      const url = encoder.encode(endpoint);
-      writeVar(bytes, url.length);
-      bytes.push(...url);
-    }
-  }
+  if (flags & 4) bytes.push(endpointIndex);
   if (flags & 8) {
     bytes.push(mask);
     for (let i = 0; i < heatValues.length; i++) if (mask & (1 << i)) bytes.push(heatValues[i]);
     if (mask & 16) bytes.push(paletteIndex);
   }
+  checkShareSize(bytes.length + state.query.length);
   const queryBytes = encoder.encode(state.query);
-  for (const byte of queryBytes) bytes.push(byte);
-  return new Uint8Array(bytes);
+  checkShareSize(bytes.length + queryBytes.length);
+  const result = new Uint8Array(bytes.length + queryBytes.length);
+  result.set(bytes);
+  result.set(queryBytes, bytes.length);
+  return result;
 };
 const decodeData = (bytes) => {
+  checkShareSize(bytes.length);
   if (!bytes.length) throw Error("Enlace compartido vacío");
   const pos = { index: 0 };
   const flags = bytes[pos.index++];
@@ -98,15 +100,9 @@ const decodeData = (bytes) => {
   if (flags & 4) {
     if (pos.index >= bytes.length) throw Error("Enlace incompleto");
     const index = bytes[pos.index++];
-    if (index === 255) {
-      const length = readVar(bytes, pos);
-      if (length > bytes.length - pos.index) throw Error("Enlace incompleto");
-      endpoint = decoder.decode(bytes.subarray(pos.index, pos.index + length));
-      pos.index += length;
-    } else {
-      endpoint = PUBLIC_SERVERS.find((server) => server.shareId === index)?.url ?? DEFAULT_ENDPOINT;
-    }
-    if (!PUBLIC_SERVERS.some((server) => server.url === endpoint)) endpoint = DEFAULT_ENDPOINT;
+    const server = PUBLIC_SERVERS.find((item) => item.shareId === index);
+    if (!server || server.url === DEFAULT_ENDPOINT) throw Error("Servidor compartido no válido");
+    endpoint = server.url;
   }
   const heat = { ...DEFAULT_HEAT };
   if (flags & 8) {
@@ -137,7 +133,7 @@ export const encodeShareDetailed = async (state) => {
   const directChars = encoded.length;
   if (typeof CompressionStream === "function" && typeof DecompressionStream === "function") {
     try {
-      const compressed = await transform(bytes, new CompressionStream("deflate-raw"));
+      const compressed = await transformLimited(bytes, new CompressionStream("deflate-raw"));
       const candidate = `b${toBase64(compressed)}`;
       candidates.push({ name: "DEFLATE", encoded: candidate, compressedBytes: compressed.length });
       compressionStatus = "compared";
@@ -176,25 +172,28 @@ export const encodeShareContext = (state, signal) => new Promise((resolve, rejec
     const bytes = response?.bytes;
     if (!(bytes instanceof Uint8Array) || !bytes.length) return finish(Error("Respuesta inválida del compresor"));
     if (![4, 5, 6].includes(bytes[0])) return finish(Error(`Formato del compresor incompatible (${bytes[0]}). Recarga la página`));
-    finish(null, [{ name: "POD-Context", encoded: `p${toBase64(bytes)}`, compressedBytes: bytes.length }]);
+    try { finish(null, [{ name: "POD-Context", encoded: `p${toBase64(bytes)}`, compressedBytes: bytes.length }]); } catch (error) { finish(error); }
   };
   signal?.addEventListener("abort", cancel, { once: true });
   timeout = setTimeout(() => finish(Error("Se ha superado el límite de 120 segundos")), 120000);
   worker.postMessage({ data, query, engine }, [data.buffer]);
 });
 export const decodeShare = async (value) => {
-  const match = String(value).match(/^([abp])([A-Za-z0-9_-]+)$/);
+  if (typeof value !== "string") throw Error("Formato de enlace compartido desconocido");
+  checkShareSize(value.length, MAX_SHARE_CHARS);
+  const match = value.match(/^([abp])([A-Za-z0-9_-]+)$/);
   if (!match) throw Error("Formato de enlace compartido desconocido");
   let bytes = fromBase64(match[2]);
   if (match[1] === "b") {
     if (typeof DecompressionStream !== "function") throw Error("Este navegador no permite descomprimir el enlace");
-    bytes = await transform(bytes, new DecompressionStream("deflate-raw"));
+    bytes = await transformLimited(bytes, new DecompressionStream("deflate-raw"));
   } else if (match[1] === "p") {
     const kind = bytes[0];
     if (![4, 5, 6].includes(kind)) throw Error("Formato POD-Context desconocido");
     if (kind === 5 || kind === 6) {
       const { decodeText } = await import("./context-text.js");
       bytes = await decodeText(bytes, kind);
+      checkShareSize(bytes.length);
     }
     if (kind === 4 || kind === 6) {
       const { decodeContextIds } = await import("./context-ids.js");
