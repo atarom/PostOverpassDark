@@ -7,7 +7,7 @@ let count = 0;
 let tree = null;
 let neighborK = 0;
 let neighborDistances = null;
-const coordinate = (index, axis) => points[index * 2 + axis];
+const coordinate = (index, axis) => points[index * 3 + axis];
 const square = (n) => n * n;
 const percentile = (sorted, fraction) => {
   const pos = (sorted.length - 1) * fraction;
@@ -16,21 +16,36 @@ const percentile = (sorted, fraction) => {
 };
 const buildTree = (ids, depth = 0) => {
   if (!ids.length) return null;
-  const axis = depth & 1;
+  const axis = depth % 3;
   ids.sort((a, b) => coordinate(a, axis) - coordinate(b, axis));
   const middle = ids.length >> 1;
   return { id: ids[middle], axis, left: buildTree(ids.slice(0, middle), depth + 1), right: buildTree(ids.slice(middle + 1), depth + 1) };
 };
 const nearest = (target, k) => {
   const distances = [];
+  const x = coordinate(target, 0), y = coordinate(target, 1), z = coordinate(target, 2);
   const add = (id, distance) => {
     if (id === target) return;
     if (distances.length < k) {
+      let index = distances.length;
       distances.push(distance);
-      distances.sort((a, b) => b - a);
+      while (index > 0) {
+        const parent = (index - 1) >>> 1;
+        if (distances[parent] >= distance) break;
+        distances[index] = distances[parent];
+        index = parent;
+      }
+      distances[index] = distance;
     } else if (distance < distances[0]) {
-      distances[0] = distance;
-      distances.sort((a, b) => b - a);
+      let index = 0;
+      while (index * 2 + 1 < k) {
+        let child = index * 2 + 1;
+        if (child + 1 < k && distances[child + 1] > distances[child]) child++;
+        if (distances[child] <= distance) break;
+        distances[index] = distances[child];
+        index = child;
+      }
+      distances[index] = distance;
     }
   };
   const visit = (node) => {
@@ -38,8 +53,8 @@ const nearest = (target, k) => {
     const delta = coordinate(target, node.axis) - coordinate(node.id, node.axis);
     const first = delta < 0 ? node.left : node.right;
     visit(first);
-    add(node.id, square(coordinate(target, 0) - coordinate(node.id, 0)) + square(coordinate(target, 1) - coordinate(node.id, 1)));
-    if (distances.length < k || square(delta) <= distances[0]) visit(delta < 0 ? node.right : node.left);
+    add(node.id, square(x - coordinate(node.id, 0)) + square(y - coordinate(node.id, 1)) + square(z - coordinate(node.id, 2)));
+    if (distances.length < k || square(delta) < distances[0]) visit(delta < 0 ? node.right : node.left);
   };
   visit(tree);
   distances.sort((a, b) => a - b);
@@ -72,7 +87,7 @@ const calculate = (settings, request) => {
   const raw = new Float64Array(count);
   for (let step = 0; step < ks.length; step++) {
     const k = ks[step];
-    for (let i = 0; i < count; i++) raw[i] = Math.sqrt(neighborDistances[i * neighborK + k - 1]);
+    for (let i = 0; i < count; i++) raw[i] = 2 * earth * Math.asin(Math.min(1, Math.sqrt(neighborDistances[i * neighborK + k - 1]) / 2));
     if (absolute) {
       distances = raw.slice();
       scores.set(raw);
@@ -134,13 +149,14 @@ onmessage = ({ data }) => {
     if (data.type === "load") {
       const input = new Float64Array(data.buffer);
       count = input.length / 2;
-      let meanLatitude = 0;
-      for (let i = 0; i < count; i++) meanLatitude += input[i * 2 + 1];
-      const scale = Math.cos(meanLatitude / count * rad);
-      points = new Float64Array(input.length);
+      points = new Float64Array(count * 3);
       for (let i = 0; i < count; i++) {
-        points[i * 2] = input[i * 2] * rad * earth * scale;
-        points[i * 2 + 1] = input[i * 2 + 1] * rad * earth;
+        const longitude = input[i * 2] === 180 ? -Math.PI : input[i * 2] * rad;
+        const latitude = input[i * 2 + 1] * rad;
+        const scale = Math.abs(input[i * 2 + 1]) === 90 ? 0 : Math.cos(latitude);
+        points[i * 3] = scale * Math.cos(longitude);
+        points[i * 3 + 1] = scale * Math.sin(longitude);
+        points[i * 3 + 2] = Math.sin(latitude);
       }
       tree = buildTree(Array.from({ length: count }, (_, i) => i));
       neighborK = 0;

@@ -3,7 +3,28 @@ import { createNumericHistogram } from "./numeric-histogram.js";
 loadStylesheet(new URL("./spatial-isolation.css", import.meta.url).href);
 const format = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 2 });
 const valid = (point) => Array.isArray(point) && point.length >= 2 && Number.isFinite(point[0]) && Number.isFinite(point[1]) && Math.abs(point[1]) <= 90 && Math.abs(point[0]) <= 180;
-const segmentLength = (a, b) => Math.hypot((b[0] - a[0]) * Math.cos((a[1] + b[1]) * Math.PI / 360), b[1] - a[1]);
+const rad = Math.PI / 180;
+const wrapLongitude = (value) => value >= -180 && value <= 180 ? value : ((value + 180) % 360 + 360) % 360 - 180;
+const unitVector = ([longitude, latitude]) => {
+  const lon = wrapLongitude(longitude) * rad, lat = latitude * rad;
+  const scale = Math.abs(latitude) === 90 ? 0 : Math.cos(lat);
+  return [scale * Math.cos(lon), scale * Math.sin(lon), Math.sin(lat)];
+};
+const vectorPoint = ([x, y, z]) => [Math.atan2(y, x) / rad, Math.atan2(z, Math.hypot(x, y)) / rad];
+const segmentLength = (a, b) => {
+  const delta = wrapLongitude(b[0] - a[0]) * rad;
+  const latitude = (b[1] - a[1]) * rad;
+  const h = Math.sin(latitude / 2) ** 2 + Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin(delta / 2) ** 2;
+  return 2 * Math.asin(Math.sqrt(Math.max(0, Math.min(1, h))));
+};
+const segmentPoint = (a, b, distance, fraction) => {
+  if (fraction <= 0) return a;
+  if (fraction >= 1) return b;
+  if (distance < 1e-12 || Math.PI - distance < 1e-7) return [wrapLongitude(a[0] + wrapLongitude(b[0] - a[0]) * fraction), a[1] + (b[1] - a[1]) * fraction];
+  const start = unitVector(a), end = unitVector(b);
+  const left = Math.sin((1 - fraction) * distance), right = Math.sin(fraction * distance);
+  return vectorPoint(start.map((value, i) => value * left + end[i] * right));
+};
 const lineCenter = (lines) => {
   const segments = [];
   let length = 0;
@@ -19,39 +40,51 @@ const lineCenter = (lines) => {
   if (!length) return lines.flat().find(valid) || null;
   let remaining = length / 2;
   for (const [a, b, distance] of segments) {
-    if (remaining <= distance) return [a[0] + (b[0] - a[0]) * remaining / distance, a[1] + (b[1] - a[1]) * remaining / distance];
+    if (remaining <= distance) return segmentPoint(a, b, distance, remaining / distance);
     remaining -= distance;
   }
   return segments.at(-1)[1];
 };
 const ringCenter = (ring) => {
+  const origin = ring[0];
+  if (!valid(origin)) return null;
   let area = 0;
   let x = 0;
   let y = 0;
+  let ax = 0, ay = 0;
   for (let i = 0; i < ring.length; i++) {
     const a = ring[i];
     const b = ring[(i + 1) % ring.length];
     if (!valid(a) || !valid(b)) return null;
-    const cross = a[0] * b[1] - b[0] * a[1];
+    const bx = ax + wrapLongitude(b[0] - a[0]), by = b[1] - origin[1];
+    const cross = ax * by - bx * ay;
     area += cross;
-    x += (a[0] + b[0]) * cross;
-    y += (a[1] + b[1]) * cross;
+    x += (ax + bx) * cross;
+    y += (ay + by) * cross;
+    ax = bx;
+    ay = by;
   }
-  return Math.abs(area) > 1e-14 ? { point: [x / (3 * area), y / (3 * area)], area: Math.abs(area) / 2 } : null;
+  if (Math.abs(ax) > 1e-7) return null;
+  return Math.abs(area) > 1e-14 ? { point: [wrapLongitude(origin[0] + x / (3 * area)), origin[1] + y / (3 * area)], area: Math.abs(area) / 2 } : null;
 };
 const polygonCenter = (polygons) => {
   let total = 0;
   let x = 0;
   let y = 0;
+  let reference;
   for (const rings of polygons) for (let i = 0; i < rings.length; i++) {
     const center = ringCenter(rings[i]);
     if (!center) continue;
+    reference ??= center.point[0];
     const area = center.area * (i === 0 ? 1 : -1);
     total += area;
-    x += center.point[0] * area;
+    x += wrapLongitude(center.point[0] - reference) * area;
     y += center.point[1] * area;
   }
-  if (total > 0) return [x / total, y / total];
+  if (total > 0) {
+    const point = [wrapLongitude(reference + x / total), y / total];
+    if (valid(point)) return point;
+  }
   return polygons[0]?.[0]?.find(valid) || null;
 };
 const representativePoint = (geometry) => {
@@ -60,7 +93,13 @@ const representativePoint = (geometry) => {
   if (type === "Point") return valid(c) ? c : null;
   if (type === "MultiPoint") {
     const points = (c || []).filter(valid);
-    return points.length ? [points.reduce((s, p) => s + p[0], 0) / points.length, points.reduce((s, p) => s + p[1], 0) / points.length] : null;
+    if (!points.length) return null;
+    const sum = [0, 0, 0];
+    for (const point of points) {
+      const vector = unitVector(point);
+      for (let i = 0; i < 3; i++) sum[i] += vector[i];
+    }
+    return Math.hypot(...sum) > points.length * 1e-12 ? vectorPoint(sum) : points[0];
   }
   if (type === "LineString") return lineCenter([c || []]);
   if (type === "MultiLineString") return lineCenter(c || []);
@@ -202,7 +241,7 @@ export const createSpatialIsolation = ({ anchor, onChange }) => {
     neighbors.label.hidden = percentMode();
     sensitivity.label.hidden = percentMode();
     rarity.label.querySelector(".pod-spatial-caption").firstChild.textContent = distanceMode() ? "Percentil mínimo" : "Rareza mínima";
-    hint.textContent = distanceMode() ? "Distancia real al vecino más cercano (k=1). El percentil selecciona los objetos más alejados: 99 conserva aproximadamente el 1 % y 100 ninguno." : automatic() ? "Rareza: ordena candidatos por consistencia e intensidad del aislamiento. En 100 no quedan candidatos. No implica un error OSM." : "Distancia al k-ésimo vecino y umbral Q3 + IQR. No implica un error OSM.";
+    hint.textContent = distanceMode() ? "Distancia esférica entre puntos representativos y su vecino más cercano (k=1). El percentil selecciona los objetos más alejados: 99 conserva aproximadamente el 1 % y 100 ninguno." : automatic() ? "Rareza: ordena candidatos por consistencia e intensidad del aislamiento. En 100 no quedan candidatos. No implica un error OSM." : "Distancia esférica al k-ésimo vecino entre puntos representativos y umbral Q3 + IQR. No implica un error OSM.";
   };
   const stopIndicator = () => {
     clearTimeout(progressTimer);
