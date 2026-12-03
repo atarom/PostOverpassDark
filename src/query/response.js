@@ -1,6 +1,7 @@
 import osm2geojson from "https://cdn.jsdelivr.net/npm/osm2geojson-lite@3.0.0/dist/index.mjs";
 import { esc } from "../core/utils.js";
 import { normalizeOsmType } from "../export/osm-identifiers.js";
+import { sparqlToGeoJSON } from "./qlever.js";
 export const OSM_TYPES = ["node", "way", "relation"];
 const postpassType = (properties) => normalizeOsmType(properties.osm_type || properties.type);
 export const countOsmPairs = (elements) => {
@@ -95,7 +96,19 @@ const outputFormat = (query) => {
   return format?.toLowerCase() || "xml";
 };
 export const parseResponse = (text, contentType, engine, query, postpassTextOnly = false, decoded = null, centersOnly = false) => {
-  const postpass = engine === "postpass" || engine === "qlever";
+  if (engine === "qlever") {
+    let value;
+    try {
+      if (decoded?.invalid) throw Error();
+      value = decoded ? decoded.value : JSON.parse(text);
+    } catch { throw Error("QLever: respuesta JSON inválida."); }
+    if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("QLever: respuesta JSON inválida.");
+    if (value.exception || value.error || value.status === "ERROR") throw Error(`QLever: ${value.exception || value.error || value.message || "error de consulta"}`);
+    if (postpassTextOnly) return { geo: null, cnt: null, raw: text, textOnly: true, format: "raw" };
+    const { geo, qleverRows } = sparqlToGeoJSON(value, globalThis.ol);
+    return { postpass: true, geo, qleverRows, cnt: countPostpass(geo), raw: text };
+  }
+  const postpass = engine === "postpass";
   const format = postpass ? "json" : outputFormat(query);
   if (postpass && postpassTextOnly) return { geo: null, cnt: null, raw: text, textOnly: true, format: "raw" };
   if (!postpass && ["csv", "custom", "popup"].includes(format)) return { geo: null, cnt: null, raw: text, textOnly: true, format };

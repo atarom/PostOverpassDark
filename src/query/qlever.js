@@ -61,16 +61,17 @@ const readTags = (row, tags, geometryKey, refKey) => {
     addValue(tags, key, binding.value);
   }
 };
-const sparqlToGeoJSON = (data, ol, signal) => {
+export const sparqlToGeoJSON = (data, ol) => {
   if (!Array.isArray(data?.results?.bindings) || !Array.isArray(data?.head?.vars)) throw Error("QLever: respuesta SPARQL JSON inválida. Para ASK o consultas sin geometría añade # POD:TABLE al principio.");
   const rows = data.results.bindings;
   const wkt = new ol.format.WKT();
   const geojson = new ol.format.GeoJSON();
   const features = [];
   const byReference = new Map();
+  const qleverRows = new Int32Array(rows.length).fill(-1);
   let skipped = 0;
-  for (const row of rows) {
-    signal?.throwIfAborted();
+  for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+    const row = rows[rowIndex];
     const geometryKey = pickGeometry(row);
     if (!geometryKey) { skipped++; continue; }
     const text = unprefixWkt(row[geometryKey].value);
@@ -79,28 +80,30 @@ const sparqlToGeoJSON = (data, ol, signal) => {
     const ref = refKey && osmReference(row[refKey]);
     const id = ref ? `${ref[1]}/${ref[2]}` : null;
     const key = id ? `${id}\u0000${text}` : null;
-    let feature = key && byReference.get(key);
-    if (!feature) {
+    let index = key === null ? undefined : byReference.get(key);
+    if (index === undefined) {
       let geometry;
       try {
         const parsed = wkt.readGeometry(text);
         if (!parsed || !parsed.getExtent().every(Number.isFinite)) throw Error("Geometría vacía o no finita");
         geometry = geojson.writeGeometryObject(parsed);
       } catch (error) { throw Error(`QLever: WKT inválido${id ? ` en ${id}` : ""}: ${error.message}`); }
-      feature = { type: "Feature", geometry, properties: { tags: Object.create(null) } };
+      const feature = { type: "Feature", geometry, properties: { tags: Object.create(null) } };
       if (ref) {
         feature.id = id;
         Object.assign(feature.properties, { osm_type: ref[1], osm_id: ref[2], osm_url: `https://www.openstreetmap.org/${id}` });
       }
-      if (key) byReference.set(key, feature);
+      index = features.length;
+      if (key !== null) byReference.set(key, index);
       features.push(feature);
     }
-    readTags(row, feature.properties.tags, geometryKey, refKey);
+    qleverRows[rowIndex] = index;
+    readTags(row, features[index].properties.tags, geometryKey, refKey);
   }
   if (rows.length && !features.length && skipped === rows.length) throw Error("QLever: no hay geometrías representables. Para resultados tabulares añade # POD:TABLE al principio.");
-  return { type: "FeatureCollection", features, qlever_properties: { endpoint: QLEVER_ENDPOINT, rows: rows.length, skipped } };
+  return { geo: { type: "FeatureCollection", features, qlever_properties: { endpoint: QLEVER_ENDPOINT, rows: rows.length, skipped } }, qleverRows };
 };
-export const requestQLever = async (url, body, signal, fetcher = fetch, ol = globalThis.ol) => {
+export const requestQLever = async (url, body, signal, fetcher = fetch) => {
   const query = body.get("data")?.trim();
   if (!query) throw Error("QLever: consulta vacía.");
   const response = await fetcher(url, { method: "POST", headers: { Accept: "application/sparql-results+json" }, body: new URLSearchParams({ query }), signal, cache: "no-store" });
@@ -111,12 +114,8 @@ export const requestQLever = async (url, body, signal, fetcher = fetch, ol = glo
     try { const data = JSON.parse(raw); message = data.exception || data.error || data.message || raw; } catch {}
     throw Error(`QLever HTTP ${response.status}: ${String(message).slice(0, 1500)}`);
   }
-  let data;
-  try { data = JSON.parse(raw); } catch { throw Error("QLever: respuesta JSON inválida."); }
-  if (data.exception || data.error || data.status === "ERROR") throw Error(`QLever: ${data.exception || data.error || data.message || "error de consulta"}`);
-  if (body.get("options[geojson]") === "false") return { status: response.status, statusText: response.statusText, contentType, text: raw };
   signal?.throwIfAborted();
-  return { status: response.status, statusText: response.statusText, contentType: "application/geo+json", text: JSON.stringify(sparqlToGeoJSON(data, ol, signal)) };
+  return { status: response.status, statusText: response.statusText, contentType, text: raw };
 };
 const polygon = (west, south, east, north) => `(${west} ${south},${east} ${south},${east} ${north},${west} ${north},${west} ${south})`;
 export const bboxLiteral = (bounds) => {

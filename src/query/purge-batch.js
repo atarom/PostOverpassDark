@@ -30,6 +30,29 @@ export const purgeResponseBatch = (raw, postpass, identifiers, indices) => {
   value.elements = value.elements.filter(({ type, id }) => !targets.has(`${type}/${id}`));
   return { raw: JSON.stringify(value), removed: before - value.elements.length, cnt: countOsmPairs(value.elements.map(({ type, id }) => [type, id])) };
 };
+const purgeQLever = (result, nextGeo, excluded) => {
+  const { raw, geo, qleverRows } = result;
+  const value = JSON.parse(raw);
+  const rows = value.results?.bindings;
+  if (!Array.isArray(rows) || rows.length !== qleverRows.length) throw Error("Respuesta QLever sin correspondencia de filas");
+  const remap = new Int32Array(geo.features.length).fill(-1);
+  let nextIndex = 0;
+  for (let i = 0; i < remap.length; i++) if (!excluded.has(i)) remap[i] = nextIndex++;
+  const bindings = [];
+  const mapping = new Int32Array(rows.length);
+  let skipped = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const index = qleverRows[i];
+    if (index < -1 || index >= remap.length) throw Error("Índice de fila QLever no válido");
+    if (index !== -1 && excluded.has(index)) continue;
+    if (index === -1) skipped++;
+    mapping[bindings.length] = index === -1 ? -1 : remap[index];
+    bindings.push(rows[i]);
+  }
+  value.results.bindings = bindings;
+  nextGeo.qlever_properties = { ...geo.qlever_properties, rows: bindings.length, skipped };
+  return { raw: JSON.stringify(value), qleverRows: mapping.slice(0, bindings.length), removed: rows.length - bindings.length, cnt: countPostpass(nextGeo) };
+};
 export const purgeResult = (result, selected) => {
   const { geo, postpass, raw } = result;
   const identifiers = new Map();
@@ -44,9 +67,10 @@ export const purgeResult = (result, selected) => {
     if ((postpass && requested.has(i)) || (item && identifiers.has(`${item.type}/${item.id}`))) indices.push(i);
   }
   if (!indices.length) return null;
-  const updated = purgeResponseBatch(raw, postpass, [...identifiers.values()], indices);
-  if (!postpass && !updated.removed) throw Error("Los objetos no figuran en la respuesta original");
   const excluded = new Set(indices);
   const nextGeo = { ...geo, features: geo.features.filter((feature, index) => !excluded.has(index)) };
-  return { result: { ...result, raw: updated.raw, cnt: updated.cnt, geo: nextGeo }, indices, removed: updated.removed };
+  const updated = result.qleverRows ? purgeQLever(result, nextGeo, excluded) : purgeResponseBatch(raw, postpass, [...identifiers.values()], indices);
+  if (!postpass && !updated.removed) throw Error("Los objetos no figuran en la respuesta original");
+  const { removed, ...data } = updated;
+  return { result: { ...result, ...data, geo: nextGeo }, indices, removed };
 };

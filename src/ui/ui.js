@@ -111,7 +111,7 @@ export const createUI = ({ map, status, dataOutput, dataView, overlay, overlayLo
   const show = () => viewer.show();
   const setResultData = (result, query = data.query) => {
     geoData = result.geo;
-    originalGeoJSON = Boolean(result.postpass && geoData);
+    originalGeoJSON = Boolean(result.postpass && geoData && !result.qleverRows);
     data.query = query;
     data.raw = result.raw;
     viewer.reset();
