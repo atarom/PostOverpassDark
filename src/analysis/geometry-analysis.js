@@ -222,7 +222,7 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
   let shapeReasons = null;
   let shapeCount = 0;
   let shapeReferenceCount = 0;
-  let shapeReferenceSignature = "";
+  let shapeReferenceSignature = null;
   let startingShapeModel = false;
   const cancelShape = () => {
     cancelAnimationFrame(shapeFrame);
@@ -264,7 +264,7 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
         shapeCount = completed;
         shapeValues.compactness = compact;
         shapeValues.irregularity = irregular;
-        if (shapeType.value === "anomaly") requestModel();
+        if (mode === "shape" && shapeType.value === "anomaly") requestModel();
         else updateShapeView();
       }
     };
@@ -281,6 +281,7 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
     const reference = scope.value === "filtered" ? getShapeReference?.() || null : null;
     shapeValues.anomaly = null;
     shapeScores = null;
+    shapeReasons = null;
     if (mode === "shape" && shapeType.value === "anomaly") {
       metrics.shape = null;
       sorted.shape = null;
@@ -444,7 +445,7 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
     syncMode();
   };
   scope.onchange = () => {
-    shapeReferenceSignature = "";
+    shapeReferenceSignature = null;
     if (mode === "shape" && shapeComputed && shapeType.value === "anomaly") requestModel();
   };
   sensitivity.onchange = () => { pendingShapeRange = null; if (mode === "shape" && shapeType.value === "anomaly" && shapeScores) { syncMode(); emit(); } };
@@ -482,7 +483,7 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
     shapeBuilding = false;
     shapeCount = 0;
     shapeReferenceCount = 0;
-    shapeReferenceSignature = "";
+    shapeReferenceSignature = null;
     Object.keys(shapeValues).forEach((key) => delete shapeValues[key]);
     collection = next?.type === "FeatureCollection" && Array.isArray(next.features) ? next : { features: [] };
     metrics = null;
@@ -494,14 +495,42 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
     else status.textContent = "Abre el grupo para calcular las medidas.";
   };
   setData(null);
+  const invalidateShapeReference = () => {
+    if (shapeScores && metrics?.shape === shapeScores) {
+      metrics.shape = null;
+      sorted.shape = null;
+    }
+    shapeValues.anomaly = null;
+    shapeScores = null;
+    shapeReasons = null;
+    shapeReferenceCount = 0;
+  };
   const refreshReference = (opts = {}, force = false) => {
-    if (mode !== "shape" || scope.value !== "filtered" || !shapeComputed || shapeType.value !== "anomaly") return;
-    const signature = JSON.stringify([opts.selectedKey, opts.selectedValue, opts.onlySelectedKey, opts.hideOtherValues, opts.countMode, opts.regexEnabled, opts.regexOnly, opts.regexText, opts.regexInsensitive, opts.numericEnabled, opts.numericKey, opts.numericMin, opts.numericMax]);
+    if (scope.value !== "filtered" || !shapeComputed) return;
+    const selected = opts.selectedValue !== null && opts.selectedValue !== undefined;
+    const onlyValue = selected && opts.hideOtherValues;
+    const onlyRegex = !selected && opts.regexEnabled && opts.regexOnly;
+    const numeric = opts.numericEnabled && opts.numericKey && !opts.numericShowErrors;
+    const outliers = opts.outlierMode === "only";
+    const spatial = opts.spatialEnabled && (opts.spatialDisplay === "isolated" || opts.spatialDisplay === "normal");
+    const signature = [opts.onlySelectedKey && opts.selectedKey || null, onlyValue ? opts.selectedKey : null, onlyValue ? opts.selectedValue : null, onlyValue ? opts.countMode : null, onlyRegex ? opts.selectedKey : null, Boolean(onlyRegex), onlyRegex ? opts.regexMatches : null, numeric || outliers ? opts.numericKey : null, numeric ? Number(opts.numericMin) || 0 : null, numeric ? Number(opts.numericMax) || 0 : null, outliers ? Number(opts.outlierMin) || 0 : null, outliers ? Number(opts.outlierMax) || 0 : null, spatial ? opts.spatialDisplay : null, spatial ? Number(opts.spatialThreshold) || 0 : null, spatial ? opts.spatialScores : null];
     if (startingShapeModel) { shapeReferenceSignature = signature; return; }
-    if (!force && signature === shapeReferenceSignature) return;
+    if (!force && shapeReferenceSignature && signature.every((value, index) => value === shapeReferenceSignature[index])) return;
     shapeReferenceSignature = signature;
     clearTimeout(shapeTimer);
-    shapeTimer = setTimeout(requestModel, 300);
+    shapeTimer = 0;
+    if (shapeWorker) {
+      shapeWorker.terminate();
+      shapeWorker = null;
+      shapeVersion++;
+    }
+    if (mode === "shape" && shapeType.value === "anomaly") {
+      shapeTimer = setTimeout(() => {
+        shapeTimer = 0;
+        if (mode === "shape" && shapeType.value === "anomaly" && scope.value === "filtered") requestModel();
+        else invalidateShapeReference();
+      }, 300);
+    } else invalidateShapeReference();
   };
   return { options, reset, setData, refreshReference };
 };
