@@ -1,5 +1,6 @@
 import { $ } from "../core/utils.js";
 import { encodeShareDetailed, encodeShareContext, decodeShare, createShareComparison } from "./share.js";
+const MAX_LINK_LENGTH = 2 * 1024 * 1024;
 export const createShareDialog = ({ getState, resolveQuery }) => {
   const [shareDialog, shareAuto, shareUrl, shareCopy, shareMaxResult, shareMessage] = "shareDialog shareAuto shareUrl shareCopy shareMaxResult shareMessage".split(" ").map($);
   const comparison = createShareComparison((name) => selectShareMethod(name, true));
@@ -21,19 +22,41 @@ export const createShareDialog = ({ getState, resolveQuery }) => {
   const fmt = (value) => value.toLocaleString("es-ES");
   const shareCandidates = new Map();
   let shareManual = null;
+  let selectedLink = "";
+  const clearLink = () => {
+    selectedLink = "";
+    shareUrl.value = "";
+    shareCopy.disabled = true;
+  };
+  const setLink = (encoded) => {
+    clearLink();
+    const link = `${new URL(".", location.href).href}#s=${encoded}`;
+    if (link.length > MAX_LINK_LENGTH) {
+      shareStatus(`${fmt(link.length)} caracteres · Supera el límite de URL de 2 MiB. Elige un método más compacto.`, true);
+      return;
+    }
+    try {
+      if (new URL(link).href !== link) throw Error();
+      shareUrl.value = link;
+      if (shareUrl.value !== link) throw Error();
+    } catch {
+      clearLink();
+      shareStatus(`${fmt(link.length)} caracteres · El navegador no admite el enlace completo. Elige un método más compacto.`, true);
+      return;
+    }
+    selectedLink = link;
+    shareCopy.disabled = false;
+    setLinkStatus(link);
+  };
   const selectShareMethod = (name, manual = false) => {
     const candidate = shareCandidates.get(name);
     if (!candidate) return;
     if (manual) shareManual = name;
-    const url = new URL(".", location.href);
-    url.hash = `s=${candidate.encoded}`;
-    shareUrl.value = url.href;
-    shareCopy.disabled = false;
+    setLink(candidate.encoded);
     shareInfo.Method.textContent = `${name} + Base64URL (${candidate.encoded[0]})`;
     shareInfo.Compressed.previousElementSibling.textContent = "Enlace seleccionado";
     shareInfo.Compressed.textContent = `${fmt(candidate.encoded.length)} caracteres (${fmt(candidate.compressedBytes)} bytes comprimidos)`;
     shareInfo.Reason.textContent = shareManual ? `Método seleccionado manualmente: ${name}.` : `Selección automática: ${name} genera el enlace más corto de los métodos calculados.`;
-    setLinkStatus(url.href);
     comparison.setSelected(name, Boolean(shareManual));
   };
   const registerShareCandidates = (candidates) => {
@@ -48,8 +71,7 @@ export const createShareDialog = ({ getState, resolveQuery }) => {
     comparison.reset();
     shareCandidates.clear();
     shareManual = null;
-    shareCopy.disabled = true;
-    shareUrl.value = "";
+    clearLink();
     shareStatus("Preparando enlace…");
     try {
       const activeArea = new AbortController();
@@ -63,10 +85,6 @@ export const createShareDialog = ({ getState, resolveQuery }) => {
       if (revision !== shareRevision || !shareDialog.open) return;
       const decoded = await decodeShare(encoded);
       if (revision !== shareRevision || !shareDialog.open) return;
-      const url = new URL(".", location.href);
-      url.hash = `s=${encoded}`;
-      shareUrl.value = url.href;
-      shareCopy.disabled = false;
       shareInfo.Endpoint.textContent = decoded.endpoint;
       shareInfo.Center.textContent = `${decoded.latitude.toFixed(6)}, ${decoded.longitude.toFixed(6)} (lat, lon)`;
       shareInfo.Zoom.textContent = String(decoded.zoom);
@@ -81,11 +99,11 @@ export const createShareDialog = ({ getState, resolveQuery }) => {
       registerShareCandidates(info.candidates);
       void runMaximum(revision, state);
     } catch (error) {
-      if (revision === shareRevision) { shareStatus(error.message || String(error), true); comparison.setFailure(); }
+      if (revision === shareRevision) { clearLink(); shareStatus(error.message || String(error), true); comparison.setFailure(); }
     }
   };
   const runMaximum = async (revision, state) => {
-    if (!shareUrl.value) return;
+    if (!shareCandidates.size) return;
     stopMaximum();
     const controller = new AbortController();
     maximumController = controller;
@@ -118,11 +136,19 @@ export const createShareDialog = ({ getState, resolveQuery }) => {
   shareDialog.addEventListener("close", () => { shareRevision++; stopShareArea(); stopMaximum(); });
   shareUrl.onclick = () => shareUrl.select();
   shareCopy.onclick = async () => {
-    if (!shareUrl.value) return;
+    if (shareCopy.disabled || !selectedLink) return;
+    if (shareUrl.value !== selectedLink) {
+      clearLink();
+      shareStatus("Enlace incompleto. Selecciona de nuevo un método de compresión.", true);
+      return;
+    }
+    const link = selectedLink;
+    const revision = shareRevision;
     try {
-      await navigator.clipboard.writeText(shareUrl.value);
-      shareStatus("Enlace copiado al portapapeles");
+      await navigator.clipboard.writeText(link);
+      if (revision === shareRevision && selectedLink === link) shareStatus("Enlace copiado al portapapeles");
     } catch {
+      if (revision !== shareRevision || selectedLink !== link) return;
       shareUrl.focus();
       shareUrl.select();
       shareStatus("Copia el enlace seleccionado manualmente");
