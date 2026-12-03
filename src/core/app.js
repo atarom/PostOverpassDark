@@ -26,16 +26,13 @@ import { OVERPASS_PRESETS } from "../query/presets-overpass.js";
 import { POSTPASS_PRESETS } from "../query/presets-postpass.js";
 loadStylesheet(new URL("../ui/config-panel.css", import.meta.url).href);
 loadStylesheet(new URL("../query/simple-area.css", import.meta.url).href);
-const STORE = { endpoint: "postoverpassdark:endpoint", wrap: "postoverpassdark:wrap", mode: "postoverpassdark:render", heat: "postoverpassdark:heat", areas: "postoverpassdark:geocode-areas" };
+const STORE = { wrap: "postoverpassdark:wrap", mode: "postoverpassdark:render", heat: "postoverpassdark:heat", areas: "postoverpassdark:geocode-areas" };
 const PRESETS = { overpass: OVERPASS_PRESETS, postpass: POSTPASS_PRESETS, qlever: QLEVER_PRESETS };
 const MODE_LABELS = { overpass: "Overpass QL", postpass: "Postpass SQL", qlever: "QLever SPARQL" };
 const initializeApp = (deps) => {
   const [status, dataOutput, dataView, runButton, endpoint, overlay, overlayLog, copyButton, queryNode, wrapLines, renderMode, presetToggle, presetPanel, presetList] = "status dataOutput dataView runBtn endpoint ov ovLog copyDataBtn query wrapLines renderMode presetToggle presetPanel presetList".split(" ").map($);
-  const endpoints = [...endpoint.options].map((option) => option.value);
-  const savedEndpoint = storage.getItem(STORE.endpoint);
   const wrap = storage.getItem(STORE.wrap) === "wrap" ? "wrap" : "scroll";
   const mode = storage.getItem(STORE.mode) === "heat" ? "heat" : "normal";
-  if (endpoints.includes(savedEndpoint)) endpoint.value = savedEndpoint;
   wrapLines.value = wrap;
   renderMode.value = mode;
   const getEngine = () => {
@@ -480,7 +477,6 @@ const initializeApp = (deps) => {
     }
   };
   endpoint.onchange = () => {
-    endpoints.includes(endpoint.value) ? storage.setItem(STORE.endpoint, endpoint.value) : storage.removeItem(STORE.endpoint);
     if (busy) stop("Consulta cancelada al cambiar de servidor");
     const next = getEngine();
     if (next !== editor.getEngine()) {
@@ -527,7 +523,7 @@ const initializeApp = (deps) => {
     if (!fragment) return;
     try {
       const shared = await decodeShare(fragment);
-      if (!endpoints.includes(shared.endpoint)) throw Error("El servidor compartido no está disponible");
+      if (![...endpoint.options].some((option) => option.value === shared.endpoint)) throw Error("El servidor compartido no está disponible");
       endpoint.value = shared.endpoint;
       const engine = getEngine();
       if (engine !== editor.getEngine()) {

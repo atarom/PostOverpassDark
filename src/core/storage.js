@@ -50,7 +50,7 @@ if (endpoint) {
     endpoint.replaceChildren(...PUBLIC_SERVERS.map((server) => makeOption(server)), ...servers.map((server) => makeOption(server, true)));
     endpoint.value = [...endpoint.options].some((option) => option.value === selected) ? selected : DEFAULT_ENDPOINT;
   };
-  renderOptions(DEFAULT_ENDPOINT);
+  renderOptions(storage.getItem(selectedKey) || DEFAULT_ENDPOINT);
   const panel = document.createElement("div");
   panel.className = "custom-endpoints";
   const toggle = document.createElement("button");
@@ -126,10 +126,11 @@ if (endpoint) {
     cancel.hidden = true;
     url.setCustomValidity("");
   };
-  const persist = (previous = endpoint.value) => {
+  const persist = (selected = endpoint.value) => {
+    const previous = endpoint.value;
     storage.setItem(listKey, JSON.stringify(servers));
-    renderOptions(previous);
-    endpoint.dispatchEvent(new Event("change", { bubbles: true }));
+    renderOptions(selected);
+    if (endpoint.value !== previous) endpoint.dispatchEvent(new Event("change", { bubbles: true }));
     renderList();
   };
   const renderList = () => {
@@ -199,8 +200,8 @@ if (endpoint) {
     notice.textContent = "Servidores guardados localmente. No se incluyen en enlaces compartidos.";
   });
   endpoint.addEventListener("change", () => {
-    const selected = endpoint.selectedOptions[0];
-    if (selected?.dataset.custom === "true") queueMicrotask(() => storage.setItem(selectedKey, selected.value));
+    if (endpoint.selectedOptions.length) storage.setItem(selectedKey, endpoint.value);
+    else storage.removeItem(selectedKey);
   });
   renderList();
 }
