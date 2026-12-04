@@ -113,44 +113,34 @@ const representativePoint = (geometry) => {
   }
   return null;
 };
+const element = (tag, properties = {}, attributes = {}) => {
+  const node = Object.assign(document.createElement(tag), properties);
+  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
+  return node;
+};
+const selectOf = (choices) => {
+  const select = element("select");
+  for (const [value, textContent] of choices) select.append(element("option", { value, textContent }));
+  return select;
+};
 export const createSpatialIsolation = ({ anchor, onChange }) => {
-  const details = document.createElement("details");
-  details.className = "analysis-box pod-spatial";
-  const summary = document.createElement("summary");
-  summary.className = "pod-filter-summary";
-  summary.append("Aislamiento espacial");
-  const enabled = document.createElement("input");
-  enabled.type = "checkbox";
-  enabled.setAttribute("aria-label", "Activar aislamiento espacial");
-  summary.prepend(enabled);
-  const body = document.createElement("div");
-  body.className = "analysis-body pod-spatial-body";
+  const details = element("details", { className: "analysis-box pod-spatial" });
+  const summary = element("summary", { className: "pod-filter-summary" });
+  const enabled = element("input", { type: "checkbox" }, { "aria-label": "Activar aislamiento espacial" });
+  summary.append(enabled, "Aislamiento espacial");
+  const body = element("div", { className: "analysis-body pod-spatial-body" });
   const field = (text, control) => {
-    const label = document.createElement("label");
-    label.className = "pod-spatial-field";
+    const label = element("label", { className: "pod-spatial-field" });
     label.append(text, control);
     body.append(label);
     return label;
   };
-  const mode = document.createElement("select");
-  for (const [value, label] of [["auto", "Automático · Rareza"], ["manual", "Manual · k-NN + IQR"], ["distance", "Distancia absoluta · Vecino próximo"]]) {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = label;
-    mode.append(option);
-  }
+  const mode = selectOf([["auto", "Automático · Rareza"], ["manual", "Manual · k-NN + IQR"], ["distance", "Distancia absoluta · Vecino próximo"]]);
   field("Modo", mode);
   const slider = (title, min, max, step, value) => {
-    const input = document.createElement("input");
-    input.type = "range";
-    input.min = String(min);
-    input.max = String(max);
-    input.step = String(step);
-    input.value = String(value);
-    const output = document.createElement("output");
-    output.textContent = String(value);
-    const caption = document.createElement("span");
-    caption.className = "pod-spatial-caption";
+    const input = element("input", { type: "range", min, max, step, value });
+    const output = element("output", { textContent: String(value) });
+    const caption = element("span", { className: "pod-spatial-caption" });
     caption.append(title, " ", output);
     const label = field(caption, input);
     return { input, output, label };
@@ -158,51 +148,21 @@ export const createSpatialIsolation = ({ anchor, onChange }) => {
   const rarity = slider("Rareza mínima", 0, 100, .1, 70);
   const neighbors = slider("Vecinos", 2, 50, 1, 20);
   const sensitivity = slider("Sensibilidad IQR", .5, 4, .1, 1.5);
-  const display = document.createElement("select");
-  for (const [value, label] of [["all", "Todos · Resaltar raros"], ["isolated", "Solo aislados"], ["normal", "Solo agrupados"]]) {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = label;
-    display.append(option);
-  }
+  const display = selectOf([["all", "Todos · Resaltar raros"], ["isolated", "Solo aislados"], ["normal", "Solo agrupados"]]);
   field("Mostrar", display);
-  const state = document.createElement("div");
-  state.className = "pod-spatial-state";
-  state.setAttribute("role", "status");
-  const progress = document.createElement("div");
-  progress.className = "pod-spatial-progress";
-  progress.hidden = true;
-  const bar = document.createElement("progress");
-  bar.max = 100;
-  bar.value = 0;
-  const cancel = document.createElement("button");
-  cancel.type = "button";
-  cancel.textContent = "Cancelar";
+  const state = element("div", { className: "pod-spatial-state" }, { role: "status" });
+  const progress = element("div", { className: "pod-spatial-progress", hidden: true });
+  const bar = element("progress", { max: 100, value: 0 });
+  const cancel = element("button", { type: "button", textContent: "Cancelar" });
   progress.append(bar, cancel);
-  const retry = document.createElement("button");
-  retry.type = "button";
-  retry.textContent = "Calcular aislamiento";
-  retry.className = "pod-spatial-retry";
-  retry.hidden = true;
-  const stats = document.createElement("div");
-  stats.className = "pod-spatial-stats";
-  const hint = document.createElement("div");
-  hint.className = "pod-spatial-hint";
-  hint.textContent = "Rareza: ordena candidatos por consistencia e intensidad del aislamiento. En 100 no quedan candidatos. No implica un error OSM.";
-  const anchorInput = document.createElement("input");
-  anchorInput.type = "hidden";
-  anchorInput.value = "score";
-  const lower = document.createElement("input");
-  const upper = document.createElement("input");
-  for (const control of [lower, upper]) {
-    control.type = "range";
-    control.min = "0";
-    control.max = "100";
-    control.step = "any";
-    control.disabled = true;
-  }
-  const histogramHolder = document.createElement("div");
-  histogramHolder.className = "pod-spatial-histogram";
+  const retry = element("button", { type: "button", textContent: "Calcular aislamiento", className: "pod-spatial-retry", hidden: true });
+  const stats = element("div", { className: "pod-spatial-stats" });
+  const hint = element("div", { className: "pod-spatial-hint" });
+  const anchorInput = element("input", { type: "hidden", value: "score" });
+  const range = () => element("input", { type: "range", min: "0", max: "100", step: "any", disabled: true });
+  const lower = range();
+  const upper = range();
+  const histogramHolder = element("div", { className: "pod-spatial-histogram" });
   histogramHolder.append(anchorInput, lower, upper);
   body.append(state, progress, retry, stats, histogramHolder, hint);
   details.append(summary, body);
@@ -238,8 +198,7 @@ export const createSpatialIsolation = ({ anchor, onChange }) => {
   };
   const controls = () => {
     rarity.label.hidden = !percentMode();
-    neighbors.label.hidden = percentMode();
-    sensitivity.label.hidden = percentMode();
+    neighbors.label.hidden = sensitivity.label.hidden = percentMode();
     rarity.label.querySelector(".pod-spatial-caption").firstChild.textContent = distanceMode() ? "Percentil mínimo" : "Rareza mínima";
     hint.textContent = distanceMode() ? "Distancia esférica entre puntos representativos y su vecino más cercano (k=1). El percentil selecciona los objetos más alejados: 99 conserva aproximadamente el 1 % y 100 ninguno." : automatic() ? "Rareza: ordena candidatos por consistencia e intensidad del aislamiento. En 100 no quedan candidatos. No implica un error OSM." : "Distancia esférica al k-ésimo vecino entre puntos representativos y umbral Q3 + IQR. No implica un error OSM.";
   };
@@ -258,10 +217,7 @@ export const createSpatialIsolation = ({ anchor, onChange }) => {
   const clearResults = (notify = true) => {
     cancelAnimationFrame(rarityFrame);
     rarityFrame = 0;
-    sortedScores = null;
-    distances = null;
-    sortedDistances = null;
-    scores = null;
+    sortedScores = distances = sortedDistances = scores = null;
     cutoff = NaN;
     combinations = 0;
     stats.textContent = "";
@@ -300,28 +256,30 @@ export const createSpatialIsolation = ({ anchor, onChange }) => {
     histogramSource = { features: Array.from({ length: pointIndices.length }, (_, i) => i) };
     histogram.refresh();
   };
+  const mapResults = (values) => {
+    const mapped = new Float64Array(collection.features.length).fill(NaN);
+    for (let i = 0; i < pointIndices.length; i++) mapped[pointIndices[i]] = values[i];
+    return mapped;
+  };
   const complete = (result) => {
     if (result.request !== requestId) return;
     busy = false;
     stopIndicator();
-    const mapped = new Float64Array(collection.features.length).fill(NaN);
-    for (let i = 0; i < pointIndices.length; i++) mapped[pointIndices[i]] = result.scores[i];
-    scores = mapped;
-    if (result.distances) {
-      distances = new Float64Array(collection.features.length).fill(NaN);
-      for (let i = 0; i < pointIndices.length; i++) distances[pointIndices[i]] = result.distances[i];
-      sortedDistances = result.distances.slice().sort();
-    } else {
-      distances = null;
-      sortedDistances = null;
-    }
-    sortedScores = Float64Array.from(pointIndices, (index) => mapped[index]).sort();
+    scores = mapResults(result.scores);
+    distances = result.distances ? mapResults(result.distances) : null;
+    sortedDistances = result.distances ? result.distances.slice().sort() : null;
+    sortedScores = Float64Array.from(pointIndices, (index) => scores[index]).sort();
     cutoff = result.threshold;
     combinations = result.combinations;
     retry.hidden = true;
     refreshHistogram();
     updateStats(result.elapsed);
     emit();
+  };
+  const workerError = (message) => {
+    stopWorker();
+    retry.hidden = false;
+    state.textContent = message;
   };
   const startWorker = () => {
     if (!coords || worker) return;
@@ -336,17 +294,11 @@ export const createSpatialIsolation = ({ anchor, onChange }) => {
         if (!progress.hidden) state.textContent = `${data.stage}… ${format.format(data.completed)} / ${format.format(data.total)}`;
       }
       if (data.type === "result") complete(data);
-      if (data.type === "error") {
-        stopWorker();
-        retry.hidden = false;
-        state.textContent = `Error: ${data.message}`;
-      }
+      if (data.type === "error") workerError(`Error: ${data.message}`);
     };
     current.onerror = () => {
       if (current !== worker) return;
-      stopWorker();
-      retry.hidden = false;
-      state.textContent = "No se pudo calcular el aislamiento.";
+      workerError("No se pudo calcular el aislamiento.");
     };
     current.postMessage({ type: "load", buffer: coords.slice().buffer });
   };
@@ -363,25 +315,24 @@ export const createSpatialIsolation = ({ anchor, onChange }) => {
     worker.postMessage({ type: "calc", request, settings: currentSettings() });
   };
   const currentSettings = () => ({ mode: mode.value, k: Number(neighbors.input.value), sensitivity: Number(sensitivity.input.value), rarity: Number(rarity.input.value) });
-  const restart = () => {
+  const stopCalculation = () => {
     clearTimeout(timer);
     requestId++;
     stopWorker();
+  };
+  const restart = () => {
+    stopCalculation();
     clearResults();
     if (details.open || enabled.checked) timer = setTimeout(launch, 140);
   };
   const cancelCalculation = () => {
-    clearTimeout(timer);
-    requestId++;
-    stopWorker();
+    stopCalculation();
     clearResults();
     state.textContent = "Cálculo cancelado.";
     retry.hidden = !coords;
   };
   const setData = (next) => {
-    clearTimeout(timer);
-    requestId++;
-    stopWorker();
+    stopCalculation();
     collection = next?.features ? next : null;
     coords = null;
     pointIndices = [];
