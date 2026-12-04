@@ -1,4 +1,5 @@
 import { loadStylesheet } from "../core/utils.js";
+const createNode = (tag, properties) => Object.assign(document.createElement(tag), properties);
 loadStylesheet(new URL("./outlier-analysis.css", import.meta.url).href);
 const format = new Intl.NumberFormat("es-ES");
 const percent = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 2 });
@@ -9,41 +10,29 @@ const quantile = (sorted, p) => {
   return sorted[left] + fraction * (sorted[Math.ceil(index)] - sorted[left]);
 };
 export const createOutlierAnalysis = ({ anchor, numericEnable, getCollection, getValue, onChange }) => {
-  const root = document.createElement("section");
-  root.className = "pod-outliers";
+  const root = createNode("section", { className: "pod-outliers" });
   const checkboxLabel = document.createElement("label");
-  const enabled = document.createElement("input");
-  enabled.type = "checkbox";
+  const enabled = createNode("input", { type: "checkbox" });
   checkboxLabel.append(enabled, " Detectar valores atípicos");
-  const controls = document.createElement("div");
-  controls.className = "pod-outliers-controls";
-  const sensitivityLabel = document.createElement("label");
-  sensitivityLabel.textContent = "Sensibilidad";
+  const controls = createNode("div", { className: "pod-outliers-controls" });
+  const sensitivityLabel = createNode("label", { textContent: "Sensibilidad" });
   const sensitivity = document.createElement("select");
   for (const [value, label] of [["1.5", "Normal (1,5 × IQR)"], ["3", "Estricto (3 × IQR)"]]) {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = label;
+    const option = createNode("option", { value: value, textContent: label });
     sensitivity.append(option);
   }
   sensitivityLabel.append(sensitivity);
-  const modeLabel = document.createElement("label");
-  modeLabel.textContent = "Mostrar";
+  const modeLabel = createNode("label", { textContent: "Mostrar" });
   const mode = document.createElement("select");
   for (const [value, label] of [["highlight", "Resaltar atípicos"], ["only", "Solo atípicos"]]) {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = label;
+    const option = createNode("option", { value: value, textContent: label });
     mode.append(option);
   }
   modeLabel.append(mode);
-  const status = document.createElement("div");
-  status.className = "pod-outliers-status";
+  const status = createNode("div", { className: "pod-outliers-status" });
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
-  const hint = document.createElement("div");
-  hint.className = "pod-outliers-hint";
-  hint.textContent = "Los valores atípicos son candidatos a revisión, no errores OSM confirmados.";
+  const hint = createNode("div", { className: "pod-outliers-hint", textContent: "Los valores atípicos son candidatos a revisión, no errores OSM confirmados." });
   controls.append(sensitivityLabel, modeLabel, status, hint);
   root.append(checkboxLabel, controls);
   anchor.nextElementSibling.after(root);

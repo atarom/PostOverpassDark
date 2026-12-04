@@ -130,11 +130,10 @@ export const createNumericHistogram = ({ anchor, minInput, maxInput, getCollecti
     if (start === null) return;
     const a = Math.min(start, current);
     const b = Math.max(start, current);
-    const extent = upper - lower;
     if (Math.abs(b - a) < 1 / BIN_COUNT) {
       const midpoint = (a + b) / 2;
       const index = limit(Math.floor(midpoint * BIN_COUNT), 0, BIN_COUNT - 1);
-      setRange(lower + index / BIN_COUNT * extent, lower + (index + 1) / BIN_COUNT * extent);
+      setRange(actual(index / BIN_COUNT), actual((index + 1) / BIN_COUNT));
     } else setRange(actual(a), actual(b));
   };
   canvas.addEventListener("pointerdown", (event) => {
@@ -158,8 +157,7 @@ export const createNumericHistogram = ({ anchor, minInput, maxInput, getCollecti
     start = null;
     if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
   };
-  canvas.addEventListener("pointerup", finish);
-  canvas.addEventListener("pointercancel", finish);
+  for (const event of ["pointerup", "pointercancel"]) canvas.addEventListener(event, finish);
   canvas.addEventListener("lostpointercapture", () => { start = null; });
   canvas.addEventListener("dblclick", () => setRange(lower, upper));
   new ResizeObserver(redraw).observe(canvas);

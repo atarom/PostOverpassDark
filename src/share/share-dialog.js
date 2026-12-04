@@ -66,6 +66,7 @@ export const createShareDialog = ({ getState, resolveQuery }) => {
   };
   const refreshShare = async () => {
     const revision = ++shareRevision;
+    const isCurrent = () => revision === shareRevision && shareDialog.open;
     stopShareArea();
     stopMaximum();
     comparison.reset();
@@ -78,13 +79,13 @@ export const createShareDialog = ({ getState, resolveQuery }) => {
       shareAreaController = activeArea;
       const resolved = resolveQuery(activeArea.signal);
       const namedQuery = resolved ? await resolved : undefined;
-      if (revision !== shareRevision || !shareDialog.open) return;
+      if (!isCurrent()) return;
       if (shareAreaController === activeArea) shareAreaController = null;
       const state = getState(namedQuery, shareAuto.checked);
       const { encoded, info } = await encodeShareDetailed(state);
-      if (revision !== shareRevision || !shareDialog.open) return;
+      if (!isCurrent()) return;
       const decoded = await decodeShare(encoded);
-      if (revision !== shareRevision || !shareDialog.open) return;
+      if (!isCurrent()) return;
       shareInfo.Endpoint.textContent = decoded.endpoint;
       shareInfo.Center.textContent = `${decoded.latitude.toFixed(6)}, ${decoded.longitude.toFixed(6)} (lat, lon)`;
       shareInfo.Zoom.textContent = String(decoded.zoom);

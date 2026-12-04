@@ -1,7 +1,11 @@
+const OSM_GEO_PREFIXES = `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
+PREFIX geo: <http://www.opengis.net/ont/geosparql#>`;
+const GEOF_PREFIX = `PREFIX geof: <http://www.opengis.net/def/function/geosparql/>`;
+const OSM_PREFIX = `PREFIX osm: <https://www.openstreetmap.org/>`;
+const OGC_PREFIX = `PREFIX ogc: <http://www.opengis.net/rdf#>`;
 export const QLEVER_PRESETS = [
-  { title: "Elementos con automatic=* en España", description: "Elementos contenidos en la relación administrativa de España (1311341), con geometría y etiquetas OSM disponibles. Sin límite de resultados.", query: `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
-PREFIX geo: <http://www.opengis.net/ont/geosparql#>
-PREFIX ogc: <http://www.opengis.net/rdf#>
+  { title: "Elementos con automatic=* en España", description: "Elementos contenidos en la relación administrativa de España (1311341), con geometría y etiquetas OSM disponibles. Sin límite de resultados.", query: `${OSM_GEO_PREFIXES}
+${OGC_PREFIX}
 PREFIX osmrel: <https://www.openstreetmap.org/relation/>
 SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
   osmrel:1311341 ogc:sfContains ?osm .
@@ -10,9 +14,8 @@ SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
   ?osm ?key ?value .
   FILTER(STRSTARTS(STR(?key), STR(osmkey:)))
 }` },
-  { title: "Fuentes de agua en el mapa", description: "Ejemplo de filtro espacial {{bbox}}. Hasta 5.000 elementos amenity=drinking_water, con sus etiquetas. Cambia la etiqueta para buscar otros objetos.", query: `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
-PREFIX geo: <http://www.opengis.net/ont/geosparql#>
-PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
+  { title: "Fuentes de agua en el mapa", description: "Ejemplo de filtro espacial {{bbox}}. Hasta 5.000 elementos amenity=drinking_water, con sus etiquetas. Cambia la etiqueta para buscar otros objetos.", query: `${OSM_GEO_PREFIXES}
+${GEOF_PREFIX}
 SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
   { SELECT DISTINCT ?osm ?geometry WHERE {
     ?osm osmkey:amenity "drinking_water" .
@@ -22,9 +25,8 @@ SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
   ?osm ?key ?value .
   FILTER(STRSTARTS(STR(?key), STR(osmkey:)))
 }` },
-  { title: "Picos con elevación", description: "Picos con ele=* en la vista actual, para sliders numéricos e IQR. Hasta 5.000 elementos con sus etiquetas.", query: `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
-PREFIX geo: <http://www.opengis.net/ont/geosparql#>
-PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
+  { title: "Picos con elevación", description: "Picos con ele=* en la vista actual, para sliders numéricos e IQR. Hasta 5.000 elementos con sus etiquetas.", query: `${OSM_GEO_PREFIXES}
+${GEOF_PREFIX}
 SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
   { SELECT DISTINCT ?osm ?geometry WHERE {
     ?osm osmkey:natural "peak" ;
@@ -35,9 +37,8 @@ SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
   ?osm ?key ?value .
   FILTER(STRSTARTS(STR(?key), STR(osmkey:)))
 }` },
-  { title: "Picos sin elevación", description: "Picos sin la etiqueta ele=* en la vista actual. Hasta 5.000 elementos con sus etiquetas.", query: `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
-PREFIX geo: <http://www.opengis.net/ont/geosparql#>
-PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
+  { title: "Picos sin elevación", description: "Picos sin la etiqueta ele=* en la vista actual. Hasta 5.000 elementos con sus etiquetas.", query: `${OSM_GEO_PREFIXES}
+${GEOF_PREFIX}
 SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
   { SELECT DISTINCT ?osm ?geometry WHERE {
     ?osm osmkey:natural "peak" .
@@ -48,10 +49,9 @@ SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
   ?osm ?key ?value .
   FILTER(STRSTARTS(STR(?key), STR(osmkey:)))
 }` },
-  { title: "Fuentes a 10 m o menos", description: "Posibles duplicados de nodos amenity=drinking_water. Ambos nodos deben intersectar la vista actual. Hasta 2.000 pares dirigidos; acerca el mapa antes de ejecutar.", query: `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
-PREFIX geo: <http://www.opengis.net/ont/geosparql#>
-PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
-PREFIX osm: <https://www.openstreetmap.org/>
+  { title: "Fuentes a 10 m o menos", description: "Posibles duplicados de nodos amenity=drinking_water. Ambos nodos deben intersectar la vista actual. Hasta 2.000 pares dirigidos; acerca el mapa antes de ejecutar.", query: `${OSM_GEO_PREFIXES}
+${GEOF_PREFIX}
+${OSM_PREFIX}
 SELECT DISTINCT ?osm ?geometry ?otro_osm ?distancia_m ?key ?value WHERE {
   { SELECT DISTINCT ?osm ?geometry ?otro_osm ?distancia_m WHERE {
     { SELECT DISTINCT ?osm ?geometry WHERE {
@@ -73,10 +73,9 @@ SELECT DISTINCT ?osm ?geometry ?otro_osm ?distancia_m ?key ?value WHERE {
   ?osm ?key ?value .
   FILTER(STRSTARTS(STR(?key), STR(osmkey:)))
 }` },
-  { title: "Carreteras sin maxspeed", description: "Vías de carretera de varias categorías sin maxspeed=* que intersectan la vista. Hasta 5.000 vías; la ausencia de etiqueta no implica un error.", query: `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
-PREFIX geo: <http://www.opengis.net/ont/geosparql#>
-PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
-PREFIX osm: <https://www.openstreetmap.org/>
+  { title: "Carreteras sin maxspeed", description: "Vías de carretera de varias categorías sin maxspeed=* que intersectan la vista. Hasta 5.000 vías; la ausencia de etiqueta no implica un error.", query: `${OSM_GEO_PREFIXES}
+${GEOF_PREFIX}
+${OSM_PREFIX}
 SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
   { SELECT DISTINCT ?osm ?geometry WHERE {
     ?osm a osm:way ;
@@ -89,11 +88,10 @@ SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
   ?osm ?key ?value .
   FILTER(STRSTARTS(STR(?key), STR(osmkey:)))
 }` },
-  { title: "Carreteras que cruzan ríos sin puente ni túnel", description: "Candidatas a revisión: cruces geométricos con waterway=river sin bridge/tunnel positivos ni ford positivo en la carretera, y sin túnel o puente positivo en el río. Hasta 2.000 pares en la vista; no confirma un error.", query: `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
-PREFIX geo: <http://www.opengis.net/ont/geosparql#>
-PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
-PREFIX osm: <https://www.openstreetmap.org/>
-PREFIX ogc: <http://www.opengis.net/rdf#>
+  { title: "Carreteras que cruzan ríos sin puente ni túnel", description: "Candidatas a revisión: cruces geométricos con waterway=river sin bridge/tunnel positivos ni ford positivo en la carretera, y sin túnel o puente positivo en el río. Hasta 2.000 pares en la vista; no confirma un error.", query: `${OSM_GEO_PREFIXES}
+${GEOF_PREFIX}
+${OSM_PREFIX}
+${OGC_PREFIX}
 SELECT DISTINCT ?osm ?geometry ?rio_osm ?key ?value WHERE {
   { SELECT DISTINCT ?osm ?geometry ?rio_osm WHERE {
     ?osm a osm:way ;
@@ -113,10 +111,9 @@ SELECT DISTINCT ?osm ?geometry ?rio_osm ?key ?value WHERE {
   ?osm ?key ?value .
   FILTER(STRSTARTS(STR(?key), STR(osmkey:)))
 }` },
-  { title: "Edificios que se solapan", description: "Edificios con solapamiento parcial (sfOverlaps), no simples contactos ni contención total. Solo pares sin layer en ambos edificios o con el mismo valor de layer. Hasta 2.000 pares dirigidos; acerca el mapa a un barrio.", query: `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
-PREFIX geo: <http://www.opengis.net/ont/geosparql#>
-PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
-PREFIX ogc: <http://www.opengis.net/rdf#>
+  { title: "Edificios que se solapan", description: "Edificios con solapamiento parcial (sfOverlaps), no simples contactos ni contención total. Solo pares sin layer en ambos edificios o con el mismo valor de layer. Hasta 2.000 pares dirigidos; acerca el mapa a un barrio.", query: `${OSM_GEO_PREFIXES}
+${GEOF_PREFIX}
+${OGC_PREFIX}
 SELECT DISTINCT ?osm ?geometry ?otro_osm ?key ?value WHERE {
   { SELECT DISTINCT ?osm ?geometry ?otro_osm WHERE {
     ?osm osmkey:building ?building .
@@ -133,9 +130,8 @@ SELECT DISTINCT ?osm ?geometry ?otro_osm ?key ?value WHERE {
   ?osm ?key ?value .
   FILTER(STRSTARTS(STR(?key), STR(osmkey:)))
 }` },
-  { title: "Elementos con el mismo Wikidata", description: "Elementos de la vista con un identificador Wikidata compartido con otro objeto OSM, incluso fuera del mapa. Hasta 2.000 pares; un mismo QID puede ser legítimo.", query: `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
-PREFIX geo: <http://www.opengis.net/ont/geosparql#>
-PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
+  { title: "Elementos con el mismo Wikidata", description: "Elementos de la vista con un identificador Wikidata compartido con otro objeto OSM, incluso fuera del mapa. Hasta 2.000 pares; un mismo QID puede ser legítimo.", query: `${OSM_GEO_PREFIXES}
+${GEOF_PREFIX}
 PREFIX osm2rdfkey: <https://osm2rdf.cs.uni-freiburg.de/rdf/key#>
 SELECT DISTINCT ?osm ?geometry ?otro_osm ?wikidata_qid ?key ?value WHERE {
   { SELECT DISTINCT ?osm ?geometry ?otro_osm ?wikidata_qid WHERE {
@@ -152,9 +148,8 @@ SELECT DISTINCT ?osm ?geometry ?otro_osm ?wikidata_qid ?key ?value WHERE {
   }
 }` },
   { title: "Frecuencia de etiquetas (tabla)", description: "Estadística de claves OSM en elementos que intersectan la vista actual, ordenadas por número de objetos. No dibuja geometrías.", query: `# POD:TABLE
-PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
-PREFIX geo: <http://www.opengis.net/ont/geosparql#>
-PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
+${OSM_GEO_PREFIXES}
+${GEOF_PREFIX}
 SELECT ?key (COUNT(DISTINCT ?osm) AS ?total) WHERE {
   ?osm geo:hasGeometry/geo:asWKT ?geometry .
   FILTER(geof:sfIntersects(?geometry, {{bbox}}))
@@ -164,8 +159,7 @@ SELECT ?key (COUNT(DISTINCT ?osm) AS ?total) WHERE {
 GROUP BY ?key
 ORDER BY DESC(?total)
 LIMIT 100` },
-  { title: "Elementos por ID OSM", description: "Edita los IDs de VALUES para recuperar nodos, vías o relaciones concretos. Los prefijos identifican el tipo de elemento.", query: `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
-PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+  { title: "Elementos por ID OSM", description: "Edita los IDs de VALUES para recuperar nodos, vías o relaciones concretos. Los prefijos identifican el tipo de elemento.", query: `${OSM_GEO_PREFIXES}
 PREFIX osmnode: <https://www.openstreetmap.org/node/>
 PREFIX osmway: <https://www.openstreetmap.org/way/>
 PREFIX osmrel: <https://www.openstreetmap.org/relation/>
@@ -177,8 +171,7 @@ SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
     FILTER(STRSTARTS(STR(?key), STR(osmkey:)))
   }
 }` },
-  { title: "Aerogeneradores de todo el mundo", description: "Consulta mundial power=generator y generator:source=wind, sin límite de resultados. Prueba masiva de WebGL; puede generar una respuesta grande.", query: `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
-PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+  { title: "Aerogeneradores de todo el mundo", description: "Consulta mundial power=generator y generator:source=wind, sin límite de resultados. Prueba masiva de WebGL; puede generar una respuesta grande.", query: `${OSM_GEO_PREFIXES}
 SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
   ?osm osmkey:power "generator" ;
        osmkey:generator:source "wind" .
@@ -186,9 +179,8 @@ SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
   ?osm ?key ?value .
   FILTER(STRSTARTS(STR(?key), STR(osmkey:)))
 }` },
-  { title: "Edificios en el mapa (polígonos)", description: "Hasta 5.000 geometrías poligonales building=* en la vista, con sus etiquetas.", query: `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
-PREFIX geo: <http://www.opengis.net/ont/geosparql#>
-PREFIX geof: <http://www.opengis.net/def/function/geosparql/>
+  { title: "Edificios en el mapa (polígonos)", description: "Hasta 5.000 geometrías poligonales building=* en la vista, con sus etiquetas.", query: `${OSM_GEO_PREFIXES}
+${GEOF_PREFIX}
 SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
   { SELECT DISTINCT ?osm ?geometry WHERE {
     ?osm osmkey:building ?building .
@@ -200,8 +192,7 @@ SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
   FILTER(STRSTARTS(STR(?key), STR(osmkey:)))
 }` },
   { title: "Conteo mundial de fuentes (tabla)", description: "Número de objetos amenity=drinking_water en todo el planeta. Consulta de agregación sin geometrías.", query: `# POD:TABLE
-PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>
-PREFIX geo: <http://www.opengis.net/ont/geosparql#>
+${OSM_GEO_PREFIXES}
 SELECT (COUNT(DISTINCT ?osm) AS ?total) WHERE {
   ?osm osmkey:amenity "drinking_water" .
 }` }

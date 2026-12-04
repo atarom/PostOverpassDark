@@ -27,13 +27,14 @@ export const createLayout = ({ map, ol, storage, onTab }) => {
   const savedWidth = Number(storage.getItem(sidebarStoreKey));
   let desiredWidth = Number.isFinite(savedWidth) && savedWidth >= 320 ? savedWidth : 430;
   const widthLimits = () => ({ min: 320, max: Math.max(320, innerWidth - 340) });
+  const setRange = (node, min, max, value) => {
+    for (const [name, number] of [["min", min], ["max", max], ["now", value]]) node.setAttribute(`aria-value${name}`, String(number));
+  };
   const applyWidth = () => {
     const { min, max } = widthLimits();
     const width = Math.max(min, Math.min(max, Math.round(desiredWidth)));
     document.documentElement.style.setProperty("--sidebar-width", `${width}px`);
-    splitter.setAttribute("aria-valuemin", String(min));
-    splitter.setAttribute("aria-valuemax", String(max));
-    splitter.setAttribute("aria-valuenow", String(width));
+    setRange(splitter, min, max, width);
     map.updateSize();
   };
   const saveWidth = () => storage.setItem(sidebarStoreKey, String(Math.round(desiredWidth)));
@@ -79,9 +80,7 @@ export const createLayout = ({ map, ol, storage, onTab }) => {
     const { min, max } = panelBounds();
     const height = Math.round(Math.max(min, Math.min(max, panelHeights[activePanel])));
     side.style.setProperty("--panel-height", `${height}px`);
-    panelResize.setAttribute("aria-valuemin", String(min));
-    panelResize.setAttribute("aria-valuemax", String(max));
-    panelResize.setAttribute("aria-valuenow", String(height));
+    setRange(panelResize, min, max, height);
     panelResize.setAttribute("aria-valuetext", `${height} píxeles: ${activePanel === "analysis" ? "Análisis" : activePanel === "data" ? "Datos" : "Estado"}`);
   };
   const savePanelHeight = () => storage.setItem(panelStoreKey, JSON.stringify(panelHeights));

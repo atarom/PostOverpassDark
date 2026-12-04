@@ -41,14 +41,13 @@ export const createQueryCooldown = ({ editor, endpoint, map, ol, button, isBusy,
       secondsLabel.textContent = String(seconds);
       button.style.setProperty("--pod-cooldown-offset", String(-100 * (1 - remaining / duration)));
       button.title = `Repetir en ${seconds} s`;
-      button.setAttribute("aria-label", button.title);
       timer = setTimeout(sync, remaining % 1000 || 1000);
     } else {
       button.style.removeProperty("--pod-cooldown-offset");
       button.style.removeProperty("--pod-cooldown-delay");
       button.title = "Ejecutar";
-      button.setAttribute("aria-label", "Ejecutar");
     }
+    button.setAttribute("aria-label", button.title);
   };
   const start = (query, server, mode, area) => {
     previous = signature(query, server, mode, area);

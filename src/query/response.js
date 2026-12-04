@@ -95,31 +95,28 @@ const outputFormat = (query) => {
   const format = directives.map((directive) => directive.match(/^\[\s*out\s*:\s*(xml|json|csv|custom|popup)\b/i)?.[1]).find(Boolean);
   return format?.toLowerCase() || "xml";
 };
+const parseJson = (text, decoded, message) => {
+  try {
+    if (decoded?.invalid) throw Error();
+    return decoded ? decoded.value : JSON.parse(text);
+  } catch { throw Error(message); }
+};
 export const parseResponse = (text, contentType, engine, query, postpassTextOnly = false, decoded = null, centersOnly = false, ol = globalThis.ol) => {
+  const textResult = (format = "raw") => ({ geo: null, cnt: null, raw: text, textOnly: true, format });
   if (engine === "qlever") {
-    let value;
-    try {
-      if (decoded?.invalid) throw Error();
-      value = decoded ? decoded.value : JSON.parse(text);
-    } catch { throw Error("QLever: respuesta JSON inválida."); }
+    const value = parseJson(text, decoded, "QLever: respuesta JSON inválida.");
     if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("QLever: respuesta JSON inválida.");
     if (value.exception || value.error || value.status === "ERROR") throw Error(`QLever: ${value.exception || value.error || value.message || "error de consulta"}`);
-    if (postpassTextOnly) return { geo: null, cnt: null, raw: text, textOnly: true, format: "raw" };
+    if (postpassTextOnly) return textResult();
     const { geo, qleverRows } = sparqlToGeoJSON(value, ol);
     return { postpass: true, geo, qleverRows, cnt: countPostpass(geo), raw: text };
   }
   const postpass = engine === "postpass";
   const format = postpass ? "json" : outputFormat(query);
-  if (postpass && postpassTextOnly) return { geo: null, cnt: null, raw: text, textOnly: true, format: "raw" };
-  if (!postpass && ["csv", "custom", "popup"].includes(format)) return { geo: null, cnt: null, raw: text, textOnly: true, format };
+  if (postpass && postpassTextOnly) return textResult();
+  if (!postpass && ["csv", "custom", "popup"].includes(format)) return textResult(format);
   if (postpass || /json/i.test(contentType) || /^\s*[\[{]/.test(text)) {
-    let value;
-    try {
-      if (decoded?.invalid) throw Error("JSON inválido");
-      value = decoded ? decoded.value : JSON.parse(text);
-    } catch {
-      throw Error("Respuesta JSON inválida" + (postpass ? " de Postpass" : ""));
-    }
+    const value = parseJson(text, decoded, "Respuesta JSON inválida" + (postpass ? " de Postpass" : ""));
     if (postpass && (value?.type !== "FeatureCollection" || !Array.isArray(value.features))) throw Error("Postpass no devolvió un GeoJSON FeatureCollection");
     return { postpass, geo: postpass ? value : (centersOnly || hasOnlyCenters(value)) ? convertOverpassCenters(value) : convertOverpass(value), cnt: postpass ? countPostpass(value) : count(value), raw: text, timestamp: postpass ? value.postpass_properties?.timestamp : value.osm3s?.timestamp_osm_base };
   }

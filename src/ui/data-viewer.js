@@ -1,4 +1,5 @@
 import { loadStylesheet, downloadBlob } from "../core/utils.js";
+const createNode = (tag, properties) => Object.assign(document.createElement(tag), properties);
 loadStylesheet(new URL("./data-viewer.css", import.meta.url).href);
 const PAGE_SIZE = 51200;
 const FEATURES_PER_PAGE = 10;
@@ -6,51 +7,36 @@ const yieldTask = () => new Promise((resolve) => setTimeout(resolve, 0));
 export const createDataViewer = ({ data, dataView, dataOutput, copyButton, getGeo, geoText }) => {
   const tools = dataView.parentElement;
   tools.classList.add("pod-data-tools");
-  const showButton = document.createElement("button");
-  showButton.type = "button";
-  showButton.textContent = "Mostrar";
-  const downloadButton = document.createElement("button");
-  downloadButton.type = "button";
-  downloadButton.textContent = "Descargar";
+  const showButton = createNode("button", { type: "button", textContent: "Mostrar" });
+  const downloadButton = createNode("button", { type: "button", textContent: "Descargar" });
   copyButton.textContent = "Copiar todo";
   tools.insertBefore(showButton, copyButton);
   tools.append(downloadButton);
-  const meta = document.createElement("div");
-  meta.className = "pod-data-meta";
+  const meta = createNode("div", { className: "pod-data-meta" });
   meta.setAttribute("aria-live", "polite");
   dataOutput.before(meta);
-  const pager = document.createElement("div");
-  pager.className = "pod-data-pager";
-  const previous = document.createElement("button");
-  previous.type = "button";
-  previous.textContent = "Anterior";
+  const pager = createNode("div", { className: "pod-data-pager" });
+  const previous = createNode("button", { type: "button", textContent: "Anterior" });
   const pagination = document.createElement("span");
   pagination.setAttribute("aria-live", "polite");
-  const next = document.createElement("button");
-  next.type = "button";
-  next.textContent = "Siguiente";
+  const next = createNode("button", { type: "button", textContent: "Siguiente" });
   pager.append(previous, pagination, next);
   dataOutput.after(pager);
-  const message = document.createElement("div");
-  message.className = "pod-data-meta";
+  const message = createNode("div", { className: "pod-data-meta" });
   message.setAttribute("role", "status");
   message.hidden = true;
   pager.after(message);
-  const processing = document.createElement("div");
-  processing.className = "ov pod-data-ov";
-  processing.hidden = true;
-  const box = document.createElement("div");
-  box.className = "ot";
+  const processing = createNode("div", { className: "ov pod-data-ov", hidden: true });
+  const box = createNode("div", { className: "ot" });
   box.setAttribute("role", "status");
-  const dismiss = document.createElement("button");
-  dismiss.type = "button";
-  dismiss.textContent = "×";
-  dismiss.title = "Ocultar el indicador (la operación continúa)";
+  const dismiss = createNode("button", { type: "button", textContent: "×", title: "Ocultar el indicador (la operación continúa)" });
   dismiss.setAttribute("aria-label", dismiss.title);
   const progress = document.createElement("pre");
   box.append(dismiss, progress);
   processing.append(box);
   document.body.append(processing);
+  const controls = [showButton, copyButton, downloadButton, previous, next];
+  const disableControls = (disabled) => { for (const node of controls) node.disabled = disabled; };
   let active = null;
   const views = { raw: { shown: false, page: 0, content: "" }, geojson: { shown: false, page: 0, content: "" } };
   const mode = () => dataView.value;
@@ -70,14 +56,14 @@ export const createDataViewer = ({ data, dataView, dataOutput, copyButton, getGe
       active = null;
     }
     processing.hidden = true;
-    for (const node of [showButton, copyButton, downloadButton, previous, next]) node.disabled = false;
+    disableControls(false);
   };
   const run = async (label, action) => {
     if (active) return;
     resetMessage();
     const job = { abort: new AbortController(), worker: null };
     active = job;
-    for (const node of [showButton, copyButton, downloadButton, previous, next]) node.disabled = true;
+    disableControls(true);
     const timer = setTimeout(() => {
       if (active === job && document.getElementById("ov")?.hidden !== false) {
         progress.textContent = label;
@@ -94,7 +80,7 @@ export const createDataViewer = ({ data, dataView, dataOutput, copyButton, getGe
       if (active === job) {
         active = null;
         processing.hidden = true;
-        for (const node of [showButton, copyButton, downloadButton, previous, next]) node.disabled = false;
+        disableControls(false);
         sync();
       }
     }
@@ -204,10 +190,6 @@ export const createDataViewer = ({ data, dataView, dataOutput, copyButton, getGe
   const show = () => {
     if (active) return;
     resetMessage();
-    const key = mode();
-    if (key === "query") return display();
-    const state = views[key];
-    if (!state.shown || !state.content) return display();
     display();
   };
   const togglePreview = () => {

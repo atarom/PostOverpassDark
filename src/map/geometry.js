@@ -46,12 +46,13 @@ export const geometryInsideArea = (geometry, area) => {
     return true;
   };
   const path = (points) => points.length > 0 && points.every((point, index) => inside(point) && (index === 0 || segment(points[index - 1], point)));
+  const all = (items, test) => items.length > 0 && items.every(test);
   const type = geometry.getType();
   if (type === "Point") return inside(geometry.getCoordinates());
-  if (type === "MultiPoint") return geometry.getCoordinates().length > 0 && geometry.getCoordinates().every(inside);
+  if (type === "MultiPoint") return all(geometry.getCoordinates(), inside);
   if (type === "LineString") return path(geometry.getCoordinates());
-  if (type === "MultiLineString" || type === "Polygon") return geometry.getCoordinates().length > 0 && geometry.getCoordinates().every(path);
-  if (type === "MultiPolygon") return geometry.getCoordinates().length > 0 && geometry.getCoordinates().every((polygon) => polygon.every(path));
-  if (type === "GeometryCollection") return geometry.getGeometries().length > 0 && geometry.getGeometries().every((part) => geometryInsideArea(part, area));
+  if (type === "MultiLineString" || type === "Polygon") return all(geometry.getCoordinates(), path);
+  if (type === "MultiPolygon") return all(geometry.getCoordinates(), (polygon) => polygon.every(path));
+  if (type === "GeometryCollection") return all(geometry.getGeometries(), (part) => geometryInsideArea(part, area));
   return false;
 };

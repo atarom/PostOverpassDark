@@ -15,24 +15,18 @@ const maskIgnored = (query, engine) => {
   const blank = (start, end) => { for (let j = start; j < end; j++) chars[j] = "\0"; };
   for (let i = 0; i < query.length;) {
     const start = i, char = query[i];
-    if (query.startsWith("{{", i)) {
+    if (query.startsWith("{{", i) || !sparql && query.startsWith("/*", i)) {
+      const opening = query.slice(i, i + 2);
+      const closing = opening === "{{" ? "}}" : "*/";
       let depth = 1;
       i += 2;
       while (i < query.length && depth) {
-        if (query.startsWith("{{", i)) { depth++; i += 2; }
-        else if (query.startsWith("}}", i)) { depth--; i += 2; }
+        if (query.startsWith(opening, i)) { depth++; i += 2; }
+        else if (query.startsWith(closing, i)) { depth--; i += 2; }
         else i++;
       }
     } else if (sql && query.startsWith("--", i) || !sql && !sparql && query.startsWith("//", i) || sparql && char === "#") {
       while (i < query.length && query[i] !== "\r" && query[i] !== "\n") i++;
-    } else if (!sparql && query.startsWith("/*", i)) {
-      let depth = 1;
-      i += 2;
-      while (i < query.length && depth) {
-        if (query.startsWith("/*", i)) { depth++; i += 2; }
-        else if (query.startsWith("*/", i)) { depth--; i += 2; }
-        else i++;
-      }
     } else if (char === "'" || char === '"') {
       const quote = sparql && query.startsWith(char.repeat(3), i) ? char.repeat(3) : char;
       const escaped = !sql || char === "'" && /[Ee]/.test(query[i - 1] || "") && !/[\p{L}\p{N}_$]/u.test(query[i - 2] || "");

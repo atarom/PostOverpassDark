@@ -1,4 +1,5 @@
 import { PUBLIC_SERVERS, DEFAULT_ENDPOINT } from "./servers.js";
+const createNode = (tag, properties) => Object.assign(document.createElement(tag), properties);
 export const storage = {
   getItem(key) {
     try {
@@ -51,47 +52,21 @@ if (endpoint) {
     endpoint.value = [...endpoint.options].some((option) => option.value === selected) ? selected : DEFAULT_ENDPOINT;
   };
   renderOptions(storage.getItem(selectedKey) || DEFAULT_ENDPOINT);
-  const panel = document.createElement("div");
-  panel.className = "custom-endpoints";
-  const toggle = document.createElement("button");
-  toggle.type = "button";
-  toggle.className = "custom-endpoints-toggle";
-  toggle.textContent = "Gestionar servidores";
+  const panel = createNode("div", { className: "custom-endpoints" });
+  const toggle = createNode("button", { type: "button", className: "custom-endpoints-toggle", textContent: "Gestionar servidores" });
   toggle.setAttribute("aria-expanded", "false");
-  const body = document.createElement("div");
-  body.className = "custom-endpoints-body";
-  body.hidden = true;
-  const list = document.createElement("div");
-  list.className = "custom-endpoints-list";
-  const form = document.createElement("form");
-  form.className = "custom-endpoints-form";
-  const nameLabel = document.createElement("label");
-  nameLabel.textContent = "Nombre";
-  const name = document.createElement("input");
-  name.type = "text";
-  name.required = true;
-  name.maxLength = 80;
-  name.autocomplete = "off";
-  name.placeholder = "Mi servidor Overpass";
+  const body = createNode("div", { className: "custom-endpoints-body", hidden: true });
+  const list = createNode("div", { className: "custom-endpoints-list" });
+  const form = createNode("form", { className: "custom-endpoints-form" });
+  const nameLabel = createNode("label", { textContent: "Nombre" });
+  const name = createNode("input", { type: "text", required: true, maxLength: 80, autocomplete: "off", placeholder: "Mi servidor Overpass" });
   nameLabel.append(name);
-  const urlLabel = document.createElement("label");
-  urlLabel.textContent = "URL HTTPS";
-  const url = document.createElement("input");
-  url.type = "url";
-  url.required = true;
-  url.autocomplete = "off";
-  url.spellcheck = false;
-  url.placeholder = "https://servidor.example/api/interpreter";
+  const urlLabel = createNode("label", { textContent: "URL HTTPS" });
+  const url = createNode("input", { type: "url", required: true, autocomplete: "off", spellcheck: false, placeholder: "https://servidor.example/api/interpreter" });
   urlLabel.append(url);
-  const actions = document.createElement("div");
-  actions.className = "custom-endpoints-actions";
-  const save = document.createElement("button");
-  save.type = "submit";
-  save.textContent = "Añadir servidor";
-  const cancel = document.createElement("button");
-  cancel.type = "button";
-  cancel.textContent = "Cancelar edición";
-  cancel.hidden = true;
+  const actions = createNode("div", { className: "custom-endpoints-actions" });
+  const save = createNode("button", { type: "submit", textContent: "Añadir servidor" });
+  const cancel = createNode("button", { type: "button", textContent: "Cancelar edición", hidden: true });
   actions.append(save, cancel);
   const notice = document.createElement("small");
   notice.setAttribute("role", "status");
@@ -136,14 +111,9 @@ if (endpoint) {
   const renderList = () => {
     list.replaceChildren();
     for (const [index, server] of servers.entries()) {
-      const row = document.createElement("div");
-      row.className = "custom-endpoints-row";
-      const title = document.createElement("span");
-      title.textContent = server.name;
-      title.title = server.url;
-      const edit = document.createElement("button");
-      edit.type = "button";
-      edit.textContent = "Editar";
+      const row = createNode("div", { className: "custom-endpoints-row" });
+      const title = createNode("span", { textContent: server.name, title: server.url });
+      const edit = createNode("button", { type: "button", textContent: "Editar" });
       edit.addEventListener("click", () => {
         editing = index;
         name.value = server.name;
@@ -152,9 +122,7 @@ if (endpoint) {
         cancel.hidden = false;
         name.focus();
       });
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.textContent = "Eliminar";
+      const remove = createNode("button", { type: "button", textContent: "Eliminar" });
       remove.addEventListener("click", () => {
         if (!confirm(`¿Eliminar el servidor «${server.name}»?`)) return;
         const selected = endpoint.value === server.url ? DEFAULT_ENDPOINT : endpoint.value;

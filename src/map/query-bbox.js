@@ -91,11 +91,17 @@ export const createQueryBBox = ({ ol, map, control, beforeDraw, isBlocked = () =
   const primary = (event) => event.originalEvent.button === 0 && event.originalEvent.isPrimary !== false;
   const pixelDistance = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1]);
   const nearEdge = (event) => feature && pixelDistance(event.pixel,map.getPixelFromCoordinate(feature.getGeometry().getClosestPoint(event.coordinate))) <= 12;
+  const commitGeometry = (item, kind) => {
+    try {
+      const geometry = item.getGeometry();
+      if (kind === "bbox") set(drawnBBox(geometry.getExtent(),projection(),ol));
+      else setPolygon(drawnPolygon(geometry.getCoordinates()[0],projection(),ol));
+    } catch (error) { fail(error); }
+  };
   const modify = new ol.interaction.Modify({ source, pixelTolerance: 12, style: new ol.style.Style({ image: new ol.style.Circle({ radius: 6, fill: new ol.style.Fill({ color: "#8ac6df" }), stroke: new ol.style.Stroke({ color: "#203b47", width: 2 }) }) }), condition: (event) => allowed() && Boolean(polygon) && primary(event), insertVertexCondition: () => allowed() && Boolean(polygon), deleteCondition: (event) => allowed() && Boolean(polygon) && event.type === "singleclick" && event.originalEvent.altKey });
   modify.on("modifyend", () => {
     if (!polygon || !feature) return;
-    try { setPolygon(drawnPolygon(feature.getGeometry().getCoordinates()[0],projection(),ol)); }
-    catch (error) { fail(error); }
+    commitGeometry(feature, "polygon");
   });
   const move = new ol.interaction.Pointer({
     handleDownEvent: (event) => {
@@ -122,8 +128,7 @@ export const createQueryBBox = ({ ol, map, control, beforeDraw, isBlocked = () =
       const changed = editing.changed;
       editing = null;
       if (!changed) return false;
-      try { if (box) set(drawnBBox(feature.getGeometry().getExtent(),projection(),ol)); else setPolygon(drawnPolygon(feature.getGeometry().getCoordinates()[0],projection(),ol)); }
-      catch (error) { fail(error); }
+      commitGeometry(feature, box ? "bbox" : "polygon");
       return false;
     }
   });
@@ -148,14 +153,12 @@ export const createQueryBBox = ({ ol, map, control, beforeDraw, isBlocked = () =
     drag = interaction;
     if (kind === "bbox") interaction.on("boxend", () => {
       if (drag !== interaction) return;
-      try { set(drawnBBox(interaction.getGeometry().getExtent(),projection(),ol)); }
-      catch (error) { fail(error); }
+      commitGeometry(interaction, "bbox");
     });
     else interaction.on("drawend", ({feature: drawn}) => {
       queueMicrotask(() => {
         if (drag !== interaction) return;
-        try { setPolygon(drawnPolygon(drawn.getGeometry().getCoordinates()[0],projection(),ol)); }
-        catch (error) { fail(error); }
+        commitGeometry(drawn, "polygon");
       });
     });
     map.addInteraction(interaction);

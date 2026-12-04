@@ -37,17 +37,10 @@ const createAreaCounters = ({ ol, map, source }) => {
   const position = (entry) => {
     const geometry = entry.geometry;
     const coordinates = geometry.getCoordinates()?.[0];
-    if (!coordinates || coordinates.length < 4 || !coordinates.every((point) => point.every(Number.isFinite))) {
-      entry.overlay.setPosition(undefined);
-      return false;
-    }
-    const center = geometry.getInteriorPoint().getCoordinates();
-    if (!center.slice(0, 2).every(Number.isFinite)) {
-      entry.overlay.setPosition(undefined);
-      return false;
-    }
-    entry.overlay.setPosition(center.slice(0, 2));
-    return true;
+    const center = coordinates?.length >= 4 && coordinates.every((point) => point.every(Number.isFinite)) ? geometry.getInteriorPoint().getCoordinates().slice(0, 2) : null;
+    const valid = center !== null && center.every(Number.isFinite);
+    entry.overlay.setPosition(valid ? center : undefined);
+    return valid;
   };
   const count = (entry) => {
     if (!position(entry)) { done(entry, 0); return; }
@@ -284,9 +277,9 @@ export const createDrawingEditor = ({ ol, map, measureLayer, circleLayer, areaLa
     }
   });
   map.getTargetElement().addEventListener("dblclick", () => setTimeout(finishCircles, 0), true);
-  for (const feature of measureSource.getFeatures()) addGeometry(feature, "measure");
-  for (const feature of areaSource.getFeatures()) addGeometry(feature, "area");
-  for (const [source, kind] of [[measureSource, "measure"], [areaSource, "area"]]) {
+  const editableSources = [[measureSource, "measure"], [areaSource, "area"]];
+  for (const [source, kind] of editableSources) for (const feature of source.getFeatures()) addGeometry(feature, kind);
+  for (const [source, kind] of editableSources) {
     source.on("addfeature", ({ feature }) => addGeometry(feature, kind));
     source.on("removefeature", ({ feature }) => removeRecord(records.get(feature)));
     source.on("clear", () => { for (const record of [...records.values()]) if (record.kind === kind) removeRecord(record); });

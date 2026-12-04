@@ -2,6 +2,7 @@ import { $, loadStylesheet } from "../core/utils.js";
 import { createDataViewer } from "./data-viewer.js";
 import { QLEVER_ENDPOINT } from "../core/servers.js";
 import { getQLeverTimestamp, describeQLeverTimestamp } from "../query/qlever-timestamp.js";
+const createNode = (tag, properties) => Object.assign(document.createElement(tag), properties);
 export const createUI = ({ map, status, dataOutput, dataView, overlay, overlayLog, copyButton }) => {
   const data = { query: "", raw: "" };
   let overlayTimer;
@@ -44,24 +45,18 @@ export const createUI = ({ map, status, dataOutput, dataView, overlay, overlayLo
       stats.set(match[1], match[2]);
     }
     if (!stats.has("GeoJSON") || !stats.has("Tiempo")) return null;
-    const result = document.createElement("div");
-    result.className = "pod-status-result";
-    const head = document.createElement("div");
-    head.className = "pod-status-head";
-    const total = document.createElement("strong");
-    total.className = "pod-status-total";
+    const result = createNode("div", { className: "pod-status-result" });
+    const head = createNode("div", { className: "pod-status-head" });
+    const total = createNode("strong", { className: "pod-status-total" });
     total.textContent = headline[1];
-    const duration = document.createElement("span");
-    duration.className = "pod-status-duration";
+    const duration = createNode("span", { className: "pod-status-duration" });
     duration.textContent = stats.get("Tiempo");
     head.append(total, duration);
-    const details = document.createElement("div");
-    details.className = "pod-status-details";
+    const details = createNode("div", { className: "pod-status-details" });
     const addStat = (label, value, isGeo = false) => {
       const entry = document.createElement("span");
       entry.className = "pod-status-stat" + (isGeo ? " pod-status-geo" : "") + (Number(value.replace(/\./g, "")) === 0 ? " pod-status-zero" : "");
-      const number = document.createElement("strong");
-      number.textContent = value;
+      const number = createNode("strong", { textContent: value });
       entry.append(number, " " + label);
       details.append(entry);
     };
@@ -69,17 +64,14 @@ export const createUI = ({ map, status, dataOutput, dataView, overlay, overlayLo
     addStat("GeoJSON", stats.get("GeoJSON"), true);
     result.append(head, details);
     if (stats.has("Antigüedad OSM")) {
-      const age = document.createElement("div");
-      age.className = "pod-status-details";
+      const age = createNode("div", { className: "pod-status-details" });
       age.textContent = `Antigüedad de los datos OSM: ${stats.get("Antigüedad OSM")}`;
       result.append(age);
     }
     return result;
   };
   const showQLeverAge = (parent) => {
-    const age = document.createElement("div");
-    age.className = "pod-status-details";
-    age.textContent = "Última edición OSM: consultando…";
+    const age = createNode("div", { className: "pod-status-details", textContent: "Última edición OSM: consultando…" });
     parent.append(age);
     void getQLeverTimestamp().then((timestamp) => {
       if (!status.contains(age)) return;

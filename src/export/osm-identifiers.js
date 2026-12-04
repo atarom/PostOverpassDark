@@ -1,8 +1,7 @@
 const TYPES = ["node", "way", "rel"];
-const TYPE = Object.assign(Object.create(null), { N: "node", W: "way", R: "relation", n: "node", w: "way", r: "relation", node: "node", way: "way", relation: "relation", rel: "relation" });
+const TYPE = Object.assign(Object.create(null), { n: "node", w: "way", r: "relation", node: "node", way: "way", relation: "relation", rel: "relation" });
 export const normalizeOsmType = (value) => {
-  const raw = String(value ?? "").trim();
-  return TYPE[raw] || TYPE[raw.toLowerCase()] || "";
+  return TYPE[String(value ?? "").trim().toLowerCase()] || "";
 };
 export const getOsmReference = (feature, numericOnly = false) => {
   const properties = feature?.properties || feature || {};
@@ -38,4 +37,4 @@ export const collectOsmIds = (features, enabled = { node: true, way: true, rel: 
   return { groups, count: TYPES.reduce((total, type) => total + groups[type].length, 0), omitted };
 };
 const JOSM_PREFIX = { node: "n", way: "w", rel: "r" };
-export const formatJosmIds = (groups) => ["node", "way", "rel"].flatMap((type) => (groups[type] || []).map((id) => `${JOSM_PREFIX[type]}${id}`));
+export const formatJosmIds = (groups) => TYPES.flatMap((type) => (groups[type] || []).map((id) => `${JOSM_PREFIX[type]}${id}`));

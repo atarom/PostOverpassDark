@@ -3,6 +3,7 @@ import { DEFAULT_HEAT, loadStylesheet } from "../core/utils.js";
 import { decodeIdLists } from "./ids-codec.js";
 import { normalizeIdLists } from "../query/id-lists.js";
 import { MAX_SHARE_CHARS, checkShareSize, transformLimited } from "./share-limits.js";
+const createNode = (tag, properties) => Object.assign(document.createElement(tag), properties);
 const PALETTES = ["default", "warm", "cool", "fire"];
 const HEAT_FIELDS = [["intensity", 20], ["radius", 20], ["opacity", 100], ["weight", 10]];
 const encoder = new TextEncoder();
@@ -96,27 +97,27 @@ const decodeData = (bytes) => {
   const latitude = readSigned(bytes, pos) / 1e6;
   const zoom = readVar(bytes, pos) / 1000;
   if (Math.abs(longitude) > 180 || Math.abs(latitude) > 90 || zoom > 19) throw Error("Posición del mapa no válida");
+  const readByte = () => {
+    if (pos.index >= bytes.length) throw Error("Enlace incompleto");
+    return bytes[pos.index++];
+  };
   let endpoint = DEFAULT_ENDPOINT;
   if (flags & 4) {
-    if (pos.index >= bytes.length) throw Error("Enlace incompleto");
-    const index = bytes[pos.index++];
+    const index = readByte();
     const server = PUBLIC_SERVERS.find((item) => item.shareId === index);
     if (!server || server.url === DEFAULT_ENDPOINT) throw Error("Servidor compartido no válido");
     endpoint = server.url;
   }
   const heat = { ...DEFAULT_HEAT };
   if (flags & 8) {
-    if (pos.index >= bytes.length) throw Error("Enlace incompleto");
-    const mask = bytes[pos.index++];
+    const mask = readByte();
     if (mask & 224) throw Error("Configuración de calor no válida");
     for (let i = 0; i < HEAT_FIELDS.length; i++) if (mask & (1 << i)) {
-      if (pos.index >= bytes.length) throw Error("Enlace incompleto");
       const [key, scale] = HEAT_FIELDS[i];
-      heat[key] = bytes[pos.index++] / scale;
+      heat[key] = readByte() / scale;
     }
     if (mask & 16) {
-      if (pos.index >= bytes.length) throw Error("Enlace incompleto");
-      heat.palette = PALETTES[bytes[pos.index++]];
+      heat.palette = PALETTES[readByte()];
       if (!heat.palette) throw Error("Paleta de calor no válida");
     }
   }
@@ -207,24 +208,15 @@ export const createShareComparison = (onSelect) => {
   const result = document.getElementById("shareMaxResult");
   if (!document.getElementById("shareDialog") || !result) throw Error("No se pudo iniciar la comparativa de compresión");
   loadStylesheet(new URL("./share-choice.css", import.meta.url).href);
-  const section = document.createElement("section");
-  section.className = "share-comparison";
+  const section = createNode("section", { className: "share-comparison" });
   section.setAttribute("aria-labelledby", "shareComparisonTitle");
-  const header = document.createElement("div");
-  header.className = "share-comparison-head";
-  const title = document.createElement("h3");
-  title.id = "shareComparisonTitle";
-  title.className = "share-comparison-title";
-  title.textContent = "Comparativa de compresión";
-  const status = document.createElement("span");
-  status.className = "share-comparison-status";
+  const header = createNode("div", { className: "share-comparison-head" });
+  const title = createNode("h3", { id: "shareComparisonTitle", className: "share-comparison-title", textContent: "Comparativa de compresión" });
+  const status = createNode("span", { className: "share-comparison-status" });
   status.setAttribute("role", "status");
   header.append(title, status);
-  const help = document.createElement("p");
-  help.className = "share-comparison-help";
-  help.textContent = "Selecciona un método · Ordenados del enlace más corto al más largo";
-  const bars = document.createElement("div");
-  bars.className = "share-comparison-bars";
+  const help = createNode("p", { className: "share-comparison-help", textContent: "Selecciona un método · Ordenados del enlace más corto al más largo" });
+  const bars = createNode("div", { className: "share-comparison-bars" });
   bars.setAttribute("role", "group");
   bars.setAttribute("aria-label", "Seleccionar método de compresión del enlace");
   result.before(section);
@@ -273,25 +265,19 @@ export const createShareComparison = (onSelect) => {
     const maximum = Math.max(1, ...ordered.map((item) => item.encoded.length));
     const focused = document.activeElement?.dataset?.method;
     bars.replaceChildren(...ordered.map((method) => {
-      const item = document.createElement("button");
-      item.type = "button";
+      const item = createNode("button", { type: "button" });
       item.dataset.method = method.name;
       item.className = "share-comparison-method" + (method.name === best?.name ? " is-best" : "") + (method.name === selected ? " is-selected" : "");
       item.setAttribute("aria-pressed", String(method.name === selected));
-      const value = document.createElement("strong");
-      value.className = "share-comparison-value";
+      const value = createNode("strong", { className: "share-comparison-value" });
       value.textContent = `${numbers.format(method.encoded.length)} car.`;
-      const track = document.createElement("div");
-      track.className = "share-comparison-track";
-      const bar = document.createElement("div");
-      bar.className = "share-comparison-bar";
+      const track = createNode("div", { className: "share-comparison-track" });
+      const bar = createNode("div", { className: "share-comparison-bar" });
       bar.style.width = `${Math.round(method.encoded.length / maximum * 1000) / 10}%`;
       track.append(bar);
-      const name = document.createElement("span");
-      name.className = "share-comparison-name";
+      const name = createNode("span", { className: "share-comparison-name" });
       name.textContent = method.name;
-      const delta = document.createElement("small");
-      delta.className = "share-comparison-delta";
+      const delta = createNode("small", { className: "share-comparison-delta" });
       const difference = plain === null ? 0 : plain - method.encoded.length;
       delta.textContent = difference > 0 ? `−${numbers.format(difference)} caracteres · ${(difference / plain * 100).toLocaleString("es-ES", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} % menos` : difference < 0 ? `+${numbers.format(-difference)} caracteres · ${(-difference / plain * 100).toLocaleString("es-ES", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} % más` : "Referencia";
       item.setAttribute("aria-label", `${method.name}: ${numbers.format(method.encoded.length)} caracteres, ${delta.textContent}`);
@@ -306,24 +292,17 @@ export const createShareComparison = (onSelect) => {
       const running = pending && contextStart !== null;
       const item = document.createElement("div");
       item.className = "share-comparison-method share-comparison-pending" + (running ? " is-running" : "");
-      const name = document.createElement("span");
-      name.className = "share-comparison-name";
-      name.textContent = "POD-Context";
-      const value = document.createElement("strong");
-      value.className = "share-comparison-value";
-      value.textContent = "—";
+      const name = createNode("span", { className: "share-comparison-name", textContent: "POD-Context" });
+      const value = createNode("strong", { className: "share-comparison-value", textContent: "—" });
       if (running) {
         contextClock = value;
         updateClock();
       }
-      const track = document.createElement("div");
-      track.className = "share-comparison-track";
+      const track = createNode("div", { className: "share-comparison-track" });
       track.setAttribute("role", "presentation");
-      const bar = document.createElement("div");
-      bar.className = "share-comparison-bar";
+      const bar = createNode("div", { className: "share-comparison-bar" });
       track.append(bar);
-      const delta = document.createElement("small");
-      delta.className = "share-comparison-delta";
+      const delta = createNode("small", { className: "share-comparison-delta" });
       delta.textContent = running ? "Comprimiendo…" : pending ? "Preparando…" : context.status;
       item.append(value, track, name, delta);
       bars.append(item);
@@ -345,8 +324,7 @@ export const createShareComparison = (onSelect) => {
   };
   const setResults = (group, candidates) => {
     if (group === "POD-Context") stopContext();
-    const groupNames = [group];
-    for (const name of groupNames) methods.set(name, candidates.find((candidate) => candidate.name === name) || { status: "No aplicable" });
+    methods.set(group, candidates.find((candidate) => candidate.name === group) || { status: "No aplicable" });
     render();
   };
   const setFailure = (group) => {
