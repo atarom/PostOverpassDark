@@ -2,6 +2,7 @@ import { loadStylesheet } from "../core/utils.js";
 const INDEX_URL = "https://osmlab.github.io/editor-layer-index/imagery.geojson";
 const FAVORITES_KEY = "postoverpassdark:eli:favorites";
 const ADJUSTMENTS_KEY = "postoverpassdark:eli:adjustments";
+const IMAGE_RANGES = [["opacity", "Opacidad", 100], ["brightness", "Brillo", 200], ["contrast", "Contraste", 200], ["saturation", "Saturación", 200]];
 const DEFAULT_ADJUSTMENTS = { opacity: 100, brightness: 100, contrast: 100, saturation: 100, blend: "normal" };
 const BLEND_MODES = new Set(["normal", "multiply", "screen", "overlay", "darken", "lighten", "difference"]);
 const loadAdjustments = () => {
@@ -83,26 +84,21 @@ export const createEliBasemaps = ({ ol, map }) => {
   panel.hidden = true;
   panel.setAttribute("role", "region");
   panel.setAttribute("aria-label", "Cartografía de referencia");
-  panel.innerHTML = '<div class="pod-eli-head"><strong>Cartografía</strong><button class="pod-eli-close" type="button" aria-label="Cerrar cartografía">×</button></div><label for="pod-eli-search">Buscar capas de la zona visible</label><input id="pod-eli-search" type="search" placeholder="Nombre de la capa" autocomplete="off"><div id="pod-eli-list" class="pod-eli-list" role="group" aria-label="Capas cartográficas disponibles"><div class="pod-eli-row"><button class="pod-eli-layer" type="button" data-eli-id="">OpenStreetMap (original)</button></div></div><div class="pod-eli-status" role="status" aria-live="polite">Abre el selector para consultar ELI.</div><details class="pod-eli-image-controls"><summary>Ajustes de imagen</summary><div class="pod-eli-image-body"><div class="pod-eli-image-head"><button class="pod-eli-reset" type="button" disabled>Restablecer</button></div><label class="pod-eli-setting" for="pod-eli-opacity">Opacidad <output id="pod-eli-opacity-value">100 %</output></label><input id="pod-eli-opacity" type="range" min="0" max="100" value="100" step="5" disabled><label class="pod-eli-setting" for="pod-eli-brightness">Brillo <output id="pod-eli-brightness-value">100 %</output></label><input id="pod-eli-brightness" type="range" min="0" max="200" value="100" step="5" disabled><label class="pod-eli-setting" for="pod-eli-contrast">Contraste <output id="pod-eli-contrast-value">100 %</output></label><input id="pod-eli-contrast" type="range" min="0" max="200" value="100" step="5" disabled><label class="pod-eli-setting" for="pod-eli-saturation">Saturación <output id="pod-eli-saturation-value">100 %</output></label><input id="pod-eli-saturation" type="range" min="0" max="200" value="100" step="5" disabled><label class="pod-eli-setting" for="pod-eli-blend">Fusión</label><select id="pod-eli-blend" disabled><option value="normal">Normal</option><option value="multiply">Multiply · Oscurecer</option><option value="screen">Screen · Aclarar</option><option value="overlay">Overlay · Contraste</option><option value="darken">Darken · Mínimo</option><option value="lighten">Lighten · Máximo</option><option value="difference">Difference · Diferencias</option></select></div></details><div class="pod-eli-credit"></div><div class="pod-eli-help">Fuentes ELI compatibles con OpenLayers. La disponibilidad depende del proveedor.</div>';
+  panel.innerHTML = '<div class="pod-eli-head"><strong>Cartografía</strong><button class="pod-eli-close" type="button" aria-label="Cerrar cartografía">×</button></div><label for="pod-eli-search">Buscar capas de la zona visible</label><input id="pod-eli-search" type="search" placeholder="Nombre de la capa" autocomplete="off"><div id="pod-eli-list" class="pod-eli-list" role="group" aria-label="Capas cartográficas disponibles"><div class="pod-eli-row"><button class="pod-eli-layer" type="button" data-eli-id="">OpenStreetMap (original)</button></div></div><div class="pod-eli-status" role="status" aria-live="polite">Abre el selector para consultar ELI.</div><details class="pod-eli-image-controls"><summary>Ajustes de imagen</summary><div class="pod-eli-image-body"><div class="pod-eli-image-head"><button class="pod-eli-reset" type="button" disabled>Restablecer</button></div>' + IMAGE_RANGES.map(([name, label, max]) => `<label class="pod-eli-setting" for="pod-eli-${name}">${label} <output id="pod-eli-${name}-value">100 %</output></label><input id="pod-eli-${name}" type="range" min="0" max="${max}" value="100" step="5" disabled>`).join("") + '<label class="pod-eli-setting" for="pod-eli-blend">Fusión</label><select id="pod-eli-blend" disabled><option value="normal">Normal</option><option value="multiply">Multiply · Oscurecer</option><option value="screen">Screen · Aclarar</option><option value="overlay">Overlay · Contraste</option><option value="darken">Darken · Mínimo</option><option value="lighten">Lighten · Máximo</option><option value="difference">Difference · Diferencias</option></select></div></details><div class="pod-eli-credit"></div><div class="pod-eli-help">Fuentes ELI compatibles con OpenLayers. La disponibilidad depende del proveedor.</div>';
   const toolsButton = zoom.querySelector(".pod-map-tools-toggle");
-  if (toolsButton) zoom.insertBefore(button, toolsButton);
-  else zoom.append(button);
+  zoom.insertBefore(button, toolsButton);
   zoom.append(panel);
   const search = panel.querySelector("#pod-eli-search");
   const list = panel.querySelector("#pod-eli-list");
   const status = panel.querySelector(".pod-eli-status");
-  const opacity = panel.querySelector("#pod-eli-opacity");
-  const opacityValue = panel.querySelector("#pod-eli-opacity-value");
-  const brightness = panel.querySelector("#pod-eli-brightness");
-  const contrast = panel.querySelector("#pod-eli-contrast");
-  const saturation = panel.querySelector("#pod-eli-saturation");
-  const blend = panel.querySelector("#pod-eli-blend");
+  const controls = Object.fromEntries(Object.keys(DEFAULT_ADJUSTMENTS).map((name) => [name, panel.querySelector(`#pod-eli-${name}`)]));
+  const { opacity, brightness, contrast, saturation, blend } = controls;
+  const outputs = Object.fromEntries(IMAGE_RANGES.map(([name]) => [name, panel.querySelector(`#pod-eli-${name}-value`)]));
   const reset = panel.querySelector(".pod-eli-reset");
-  const controls = { opacity, brightness, contrast, saturation, blend };
-  const outputs = { opacity: opacityValue, brightness: panel.querySelector("#pod-eli-brightness-value"), contrast: panel.querySelector("#pod-eli-contrast-value"), saturation: panel.querySelector("#pod-eli-saturation-value") };
   const mapTarget = map.getTargetElement();
   const credit = panel.querySelector(".pod-eli-credit");
   const close = panel.querySelector(".pod-eli-close");
+  const closeAndFocus = () => { setOpen(false); button.focus(); };
   const geojson = new ol.format.GeoJSON();
   let catalogue = null;
   let pending = null;
@@ -114,7 +110,7 @@ export const createEliBasemaps = ({ ol, map }) => {
   const adjustments = loadAdjustments();
   const savedAdjustments = (id) => {
     const stored = adjustments.get(id) || DEFAULT_ADJUSTMENTS;
-    return { opacity: safeNumber(stored.opacity, 100, 0, 100), brightness: safeNumber(stored.brightness, 100, 0, 200), contrast: safeNumber(stored.contrast, 100, 0, 200), saturation: safeNumber(stored.saturation, 100, 0, 200), blend: BLEND_MODES.has(stored.blend) ? stored.blend : "normal" };
+    return { ...Object.fromEntries(IMAGE_RANGES.map(([name, , max]) => [name, safeNumber(stored[name], 100, 0, max)])), blend: BLEND_MODES.has(stored.blend) ? stored.blend : "normal" };
   };
   const paintAdjustments = () => {
     for (const [name, output] of Object.entries(outputs)) output.textContent = `${controls[name].value} %`;
@@ -126,13 +122,18 @@ export const createEliBasemaps = ({ ol, map }) => {
     for (const [name, input] of Object.entries(controls)) input.value = values[name];
     paintAdjustments();
   };
+  const storageMessage = "No se pudieron guardar las preferencias en este navegador.";
+  const save = (key, value) => {
+    try { localStorage.setItem(key, JSON.stringify(value)); storageError = false; }
+    catch { storageError = true; }
+  };
   const persistAdjustments = () => {
     if (!active || !layer) return;
     const values = Object.fromEntries(Object.entries(controls).map(([name, input]) => [name, name === "blend" ? input.value : Number(input.value)]));
     if (Object.keys(DEFAULT_ADJUSTMENTS).every((name) => values[name] === DEFAULT_ADJUSTMENTS[name])) adjustments.delete(active.id);
     else adjustments.set(active.id, values);
-    try { localStorage.setItem(ADJUSTMENTS_KEY, JSON.stringify(Object.fromEntries(adjustments))); storageError = false; }
-    catch { storageError = true; status.textContent = "No se pudieron guardar las preferencias en este navegador."; }
+    save(ADJUSTMENTS_KEY, Object.fromEntries(adjustments));
+    if (storageError) status.textContent = storageMessage;
   };
   const sortEntries = (a, b) => Number(b.best) - Number(a.best) || a.name.localeCompare(b.name, "es");
   const isInView = (entry, extent) => {
@@ -151,9 +152,11 @@ export const createEliBasemaps = ({ ol, map }) => {
     const choose = document.createElement("button");
     choose.type = "button";
     choose.className = "pod-eli-layer";
-    choose.dataset.eliId = entry.id;
-    choose.textContent = `${entry.name} · ${entry.type.toUpperCase()}${outside ? " · fuera de la zona" : ""}`;
-    choose.setAttribute("aria-pressed", String(active?.id === entry.id));
+    choose.dataset.eliId = entry?.id ?? "";
+    choose.textContent = entry ? `${entry.name} · ${entry.type.toUpperCase()}${outside ? " · fuera de la zona" : ""}` : "OpenStreetMap (original)";
+    choose.setAttribute("aria-pressed", String(entry ? active?.id === entry.id : !active));
+    row.append(choose);
+    if (!entry) return row;
     const star = document.createElement("button");
     star.type = "button";
     star.className = "pod-eli-star";
@@ -163,7 +166,7 @@ export const createEliBasemaps = ({ ol, map }) => {
     star.setAttribute("aria-pressed", String(saved));
     star.setAttribute("aria-label", `${saved ? "Quitar de favoritos" : "Añadir a favoritos"}: ${entry.name}`);
     star.title = star.getAttribute("aria-label");
-    row.append(choose, star);
+    row.append(star);
     return row;
   };
   const section = (label) => {
@@ -180,16 +183,7 @@ export const createEliBasemaps = ({ ol, map }) => {
     const seen = new Set(starred.map((entry) => entry.id));
     const scroll = list.scrollTop;
     const fragment = document.createDocumentFragment();
-    const original = document.createElement("div");
-    original.className = "pod-eli-row";
-    const originalButton = document.createElement("button");
-    originalButton.type = "button";
-    originalButton.className = "pod-eli-layer";
-    originalButton.dataset.eliId = "";
-    originalButton.textContent = "OpenStreetMap (original)";
-    originalButton.setAttribute("aria-pressed", String(!active));
-    original.append(originalButton);
-    fragment.append(original);
+    fragment.append(rowFor(null));
     if (starred.length) {
       fragment.append(section(`Favoritos (${starred.length})`));
       for (const entry of starred) fragment.append(rowFor(entry, !isInView(entry, extent)));
@@ -204,7 +198,7 @@ export const createEliBasemaps = ({ ol, map }) => {
     }
     list.replaceChildren(fragment);
     list.scrollTop = scroll;
-    status.textContent = errorText || (storageError ? "No se pudieron guardar las preferencias en este navegador." : `${entries.length.toLocaleString("es-ES")} capas disponibles en la zona visible`);
+    status.textContent = errorText || (storageError ? storageMessage : `${entries.length.toLocaleString("es-ES")} capas disponibles en la zona visible`);
   };
   const setCredit = (entry) => {
     credit.replaceChildren();
@@ -286,7 +280,7 @@ export const createEliBasemaps = ({ ol, map }) => {
     }
   };
   button.addEventListener("click", () => setOpen(panel.hidden));
-  close.addEventListener("click", () => { setOpen(false); button.focus(); });
+  close.addEventListener("click", closeAndFocus);
   search.addEventListener("input", refresh);
   list.addEventListener("click", (event) => {
     const target = event.target.closest("button");
@@ -295,8 +289,7 @@ export const createEliBasemaps = ({ ol, map }) => {
       const id = target.dataset.eliFavorite;
       if (favorites.has(id)) favorites.delete(id);
       else favorites.add(id);
-      try { localStorage.setItem(FAVORITES_KEY, JSON.stringify([...favorites])); storageError = false; }
-      catch { storageError = true; }
+      save(FAVORITES_KEY, [...favorites]);
       refresh();
       const updated = [...list.querySelectorAll(".pod-eli-star")].find((button) => button.dataset.eliFavorite === id);
       (updated || list.querySelector(".pod-eli-layer"))?.focus({ preventScroll: true });
@@ -330,12 +323,11 @@ export const createEliBasemaps = ({ ol, map }) => {
     if (event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
-    setOpen(false);
-    button.focus();
+    closeAndFocus();
   });
   document.addEventListener("pointerdown", (event) => {
     if (!panel.hidden && !panel.contains(event.target) && event.target !== button) setOpen(false);
   });
-  zoom.querySelector(".pod-map-tools-toggle")?.addEventListener("click", () => { if (!panel.hidden) setOpen(false); });
+  toolsButton?.addEventListener("click", () => { if (!panel.hidden) setOpen(false); });
   map.on("moveend", () => { if (!panel.hidden && catalogue) refresh(); });
 };
