@@ -26,111 +26,66 @@ const labelOf = (feature, key = "name") => {
 };
 const readPreference = (key) => { try { return localStorage.getItem(`postoverpassdark:results-${key}`); } catch { return null; } };
 const savePreference = (key, value) => { try { localStorage.setItem(`postoverpassdark:results-${key}`, String(value)); } catch {} };
+const element = (tag, className = "", text = "", attributes = {}) => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text) node.textContent = text;
+  if (tag === "button") node.type = "button";
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+  return node;
+};
+const icon = (content) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${content}</svg>`;
+const EMPTY_MESSAGE = "Ejecuta una consulta para ver sus elementos.";
 export const createResultsList = ({ container, controller, getIds }) => {
   const app = container.closest(".app");
   const mapbox = app.querySelector(".mapbox");
   loadStylesheet(new URL("./results-panel.css", import.meta.url).href);
-  const panel = document.createElement("aside");
-  panel.id = "podResultsPanel";
-  panel.className = "pod-results-panel";
-  panel.setAttribute("aria-labelledby", "podResultsTitle");
-  panel.hidden = true;
-  const heading = document.createElement("div");
-  heading.className = "pod-results-head";
-  const title = document.createElement("strong");
-  title.id = "podResultsTitle";
-  title.textContent = "Elementos";
-  const amount = document.createElement("span");
-  amount.className = "pod-results-amount";
-  amount.setAttribute("aria-live", "polite");
-  const close = document.createElement("button");
-  close.type = "button";
-  close.textContent = "×";
-  close.title = "Ocultar elementos";
-  close.setAttribute("aria-label", close.title);
+  const panel = element("aside", "pod-results-panel", "", { id: "podResultsPanel", "aria-labelledby": "podResultsTitle", hidden: "" });
+  const heading = element("div", "pod-results-head");
+  const title = element("strong", "", "Elementos", { id: "podResultsTitle" });
+  const amount = element("span", "pod-results-amount", "", { "aria-live": "polite" });
+  const close = element("button", "", "×", { title: "Ocultar elementos", "aria-label": "Ocultar elementos" });
   heading.append(title, amount, close);
-  const body = document.createElement("div");
-  body.className = "pod-results-body";
-  const actions = document.createElement("div");
-  actions.className = "pod-results-actions";
-  actions.hidden = true;
-  const hint = document.createElement("span");
-  hint.textContent = "Selecciona para localizar";
-  const all = document.createElement("button");
-  all.type = "button";
-  all.textContent = "⛶ Todos";
-  all.title = "Deseleccionar y mostrar todos los elementos cargados";
+  const body = element("div", "pod-results-body");
+  const actions = element("div", "pod-results-actions", "", { hidden: "" });
+  const hint = element("span", "", "Selecciona para localizar");
+  const all = element("button", "", "⛶ Todos", { title: "Deseleccionar y mostrar todos los elementos cargados" });
   actions.append(hint, all);
-  const labelBar = document.createElement("label");
-  labelBar.className = "pod-results-label";
-  labelBar.hidden = true;
-  const labelText = document.createElement("span");
-  labelText.textContent = "Mostrar key";
-  const labelKey = document.createElement("select");
-  labelKey.setAttribute("aria-label", "Etiqueta mostrada en el listado");
-  labelBar.append(labelText, labelKey);
-  const sortBar = document.createElement("div");
-  sortBar.className = "pod-results-sort";
-  sortBar.hidden = true;
-  const metricLabel = document.createElement("label");
-  metricLabel.className = "pod-results-sort-source";
-  metricLabel.textContent = "Ordenar por";
-  const metric = document.createElement("select");
-  metric.setAttribute("aria-label", "Característica para ordenar");
+  const labelBar = element("label", "pod-results-label", "", { hidden: "" });
+  const labelKey = element("select", "", "", { "aria-label": "Etiqueta mostrada en el listado" });
+  labelBar.append(element("span", "", "Mostrar key"), labelKey);
+  const sortBar = element("div", "pod-results-sort", "", { hidden: "" });
+  const metricLabel = element("label", "pod-results-sort-source", "Ordenar por");
+  const metric = element("select", "", "", { "aria-label": "Característica para ordenar" });
   metricLabel.append(metric);
-  const direction = document.createElement("select");
-  direction.setAttribute("aria-label", "Sentido de ordenación");
-  const addOptions = (select, choices) => {
-    for (const [value, label] of choices) {
-      const option = document.createElement("option");
-      option.value = value;
-      option.textContent = label;
-      select.append(option);
-    }
-  };
-  addOptions(direction, [["asc", "Ascendente"], ["desc", "Descendente"]]);
+  const direction = element("select", "", "", { "aria-label": "Sentido de ordenación" });
+  direction.append(new Option("Ascendente", "asc"), new Option("Descendente", "desc"));
   sortBar.append(metricLabel, direction);
-  const scroller = document.createElement("div");
-  scroller.className = "pod-results-scroller";
-  scroller.setAttribute("aria-label", "Lista de entidades");
-  const upper = document.createElement("div");
-  const lower = document.createElement("div");
-  upper.className = lower.className = "pod-results-spacer";
-  upper.setAttribute("aria-hidden", "true");
-  lower.setAttribute("aria-hidden", "true");
-  const empty = document.createElement("div");
-  empty.className = "pod-results-empty";
-  empty.textContent = "Ejecuta una consulta para ver sus elementos.";
+  const scroller = element("div", "pod-results-scroller", "", { "aria-label": "Lista de entidades" });
+  const spacer = () => element("div", "pod-results-spacer", "", { "aria-hidden": "true" });
+  const upper = spacer();
+  const lower = spacer();
+  const empty = element("div", "pod-results-empty", EMPTY_MESSAGE);
   scroller.append(upper, empty, lower);
   body.append(actions, labelBar, sortBar, scroller);
   panel.append(heading, body);
-  const resizer = document.createElement("div");
-  resizer.className = "pod-results-resizer";
-  resizer.hidden = true;
-  resizer.tabIndex = 0;
-  resizer.setAttribute("role", "separator");
-  resizer.setAttribute("aria-orientation", "vertical");
-  resizer.setAttribute("aria-controls", panel.id);
-  resizer.setAttribute("aria-label", "Ajustar anchura de elementos");
-  resizer.title = "Arrastra para ajustar la anchura; doble clic para restaurar";
+  const resizer = element("div", "pod-results-resizer", "", {
+    hidden: "", tabindex: 0, role: "separator", "aria-orientation": "vertical", "aria-controls": panel.id,
+    "aria-label": "Ajustar anchura de elementos", title: "Arrastra para ajustar la anchura; doble clic para restaurar"
+  });
   app.insertBefore(panel, mapbox);
   app.insertBefore(resizer, mapbox);
-  const toggle = document.createElement("button");
-  toggle.type = "button";
-  toggle.className = "pod-results-toggle";
-  toggle.setAttribute("aria-controls", panel.id);
-  toggle.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15m3-11h5m-5 4h5m-5 4h5"/></svg>';
+  const toggle = element("button", "pod-results-toggle", "", { "aria-controls": panel.id });
+  toggle.innerHTML = icon('<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15m3-11h5m-5 4h5m-5 4h5"/>');
   const mapControls = mapbox.querySelector(".pod-sidebar-control") || mapbox;
-  const viewLock = document.createElement("button");
-  viewLock.type = "button";
-  viewLock.className = "pod-map-view-lock";
+  const viewLock = element("button", "pod-map-view-lock");
   let viewLocked = false;
   const updateViewLock = () => {
     viewLock.setAttribute("aria-pressed", String(viewLocked));
     viewLock.setAttribute("aria-label", "Bloquear zoom y centrado automáticos");
     viewLock.title = viewLocked ? "Desbloquear zoom y centrado automáticos" : "Bloquear zoom y centrado automáticos";
     const shackle = viewLocked ? "M8 11V7a4 4 0 0 1 8 0v4" : "M8 11V7a4 4 0 0 1 8 0v1";
-    viewLock.innerHTML = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="${shackle}"/><path d="M12 15v2"/></svg>`;
+    viewLock.innerHTML = icon(`<rect x="5" y="11" width="14" height="10" rx="2"/><path d="${shackle}"/><path d="M12 15v2"/>`);
     hint.textContent = viewLocked ? "Vista bloqueada" : "Selecciona para localizar";
   };
   viewLock.onclick = () => {
@@ -168,11 +123,7 @@ export const createResultsList = ({ container, controller, getIds }) => {
     const ordered = ["name", ...[...keys].sort((a, b) => a.localeCompare(b, "es"))];
     if (!ordered.includes(titleKey)) titleKey = "name";
     const fragment = document.createDocumentFragment();
-    for (const key of ordered) {
-      const option = document.createElement("option");
-      option.value = option.textContent = key;
-      fragment.append(option);
-    }
+    for (const key of ordered) fragment.append(new Option(key, key));
     labelKey.replaceChildren(fragment);
     labelKey.value = titleKey;
   };
@@ -202,8 +153,7 @@ export const createResultsList = ({ container, controller, getIds }) => {
     const choices = [["label", "Valor de la key"], ...metrics.map(({ key, label }) => [key, label])];
     const previous = metric.value;
     firstMetric = metrics[0]?.key || "";
-    metric.replaceChildren();
-    addOptions(metric, choices);
+    metric.replaceChildren(...choices.map(([value, label]) => new Option(label, value)));
     metric.value = choices.some(([key]) => key === previous) ? previous : "label";
     metricLabel.hidden = !metrics.length;
     sortBar.hidden = !collection;
@@ -255,40 +205,23 @@ export const createResultsList = ({ container, controller, getIds }) => {
   const makeRow = (pos) => {
     const index = entries[pos];
     const { name, ref, reference } = labelOf(collection.features[index], titleKey);
-    const row = document.createElement("button");
-    row.type = "button";
-    row.className = "pod-result-row";
-    row.dataset.position = String(pos);
-    row.setAttribute("aria-pressed", String(index === getSelected()));
-    row.title = ref ? `${name} · ${ref}` : name;
-    const info = document.createElement("span");
-    info.className = "pod-result-info";
-    const strong = document.createElement("span");
-    strong.className = "pod-result-title";
-    strong.textContent = name;
-    const id = document.createElement("span");
-    id.className = "pod-result-id";
-    id.textContent = ref;
+    const row = element("button", "pod-result-row", "", {
+      "data-position": pos, "aria-pressed": index === getSelected(), title: ref ? `${name} · ${ref}` : name
+    });
+    const info = element("span", "pod-result-info");
+    const id = element("span", "pod-result-id", ref);
     if (opts.geometryEnabled && opts.geometryMode === "shape" && opts.geometryShapeType === "anomaly") {
       const reason = shapeReason(opts.geometryReasons?.[index] || 0);
       id.textContent = `${ref} · ${reason}`;
       row.title = `${name} · ${ref} · ${reason}`;
     }
-    info.append(strong, id);
-    const measure = document.createElement("span");
-    measure.className = "pod-result-measure";
-    measure.textContent = displayMeasure(index);
-    row.append(info, measure);
-    const item = document.createElement("div");
-    item.className = "pod-result-item";
+    info.append(element("span", "pod-result-title", name), id);
+    row.append(info, element("span", "pod-result-measure", displayMeasure(index)));
+    const item = element("div", "pod-result-item");
     item.append(row);
     if (reference?.type && reference?.id) {
-      const purge = document.createElement("button");
-      purge.type = "button";
-      purge.className = "pod-result-purge";
-      purge.dataset.purgePosition = String(pos);
-      purge.title = `Purgar ${ref} de POD (no modifica OSM)`;
-      purge.setAttribute("aria-label", purge.title);
+      const title = `Purgar ${ref} de POD (no modifica OSM)`;
+      const purge = element("button", "pod-result-purge", "", { "data-purge-position": pos, title, "aria-label": title });
       purge.innerHTML = purgeIcon;
       item.append(purge);
     }
@@ -300,12 +233,12 @@ export const createResultsList = ({ container, controller, getIds }) => {
     if (!visible() || !entries.length) return;
     const start = Math.max(0, Math.floor(scroller.scrollTop / HEIGHT) - OVERSCAN);
     const end = Math.min(entries.length, Math.ceil((scroller.scrollTop + (scroller.clientHeight || HEIGHT * 5)) / HEIGHT) + OVERSCAN);
+    upper.style.height = `${start * HEIGHT}px`;
+    lower.style.height = `${(entries.length - end) * HEIGHT}px`;
     if (first !== start || last !== end || focus >= 0) {
       const top = scroller.scrollTop;
       const nodes = [];
       for (let i = start; i < end; i++) nodes.push(makeRow(i));
-      upper.style.height = `${start * HEIGHT}px`;
-      lower.style.height = `${(entries.length - end) * HEIGHT}px`;
       scroller.replaceChildren(upper, ...nodes, lower);
       scroller.scrollTop = top;
       first = start;
@@ -313,8 +246,6 @@ export const createResultsList = ({ container, controller, getIds }) => {
     } else {
       for (const row of scroller.querySelectorAll(".pod-result-row")) row.setAttribute("aria-pressed", String(entries[Number(row.dataset.position)] === getSelected()));
     }
-    upper.style.height = `${start * HEIGHT}px`;
-    lower.style.height = `${(entries.length - end) * HEIGHT}px`;
     if (focus >= 0) scroller.querySelector(`[data-position="${focus}"]`)?.focus({ preventScroll: true });
   };
   const schedulePaint = () => { if (!paint) paint = requestAnimationFrame(() => render()); };
@@ -331,19 +262,15 @@ export const createResultsList = ({ container, controller, getIds }) => {
     amount.textContent = "…";
     const source = controller.getResultSource();
     let position = 0;
-    let count = 0;
     const step = () => {
       const end = Math.min(source.length, position + 4500);
-      for (; position < end; position++) if (controller.isResultMatch(source[position])) {
-        count++;
-        entries.push(source[position].get("podIndex"));
-      }
+      for (; position < end; position++) if (controller.isResultMatch(source[position])) entries.push(source[position].get("podIndex"));
       if (position < source.length) scan = requestAnimationFrame(step);
       else {
         scan = 0;
-        amount.textContent = count.toLocaleString("es-ES");
+        amount.textContent = entries.length.toLocaleString("es-ES");
         if (visible()) {
-          if (count) sortEntries();
+          if (entries.length) sortEntries();
           else resetRows("Ningún elemento coincide con los filtros.");
         }
       }
@@ -361,7 +288,7 @@ export const createResultsList = ({ container, controller, getIds }) => {
     syncLabelKeys();
     if (!collection) {
       amount.textContent = "";
-      resetRows("Ejecuta una consulta para ver sus elementos.");
+      resetRows(EMPTY_MESSAGE);
       if (getSelected() !== null) controller.clearResultSelection();
       idsExporter.refresh();
       return;
@@ -376,12 +303,8 @@ export const createResultsList = ({ container, controller, getIds }) => {
   };
   const setData = (next, nextOpts) => {
     cancelAnimationFrame(scan);
-    collection = next?.features ? next : null;
-    keyCollection = null;
-    keyCount = -1;
     direction.value = "asc";
-    idsExporter.setData(Boolean(collection?.features?.length));
-    refresh(nextOpts);
+    replaceData(next?.features ? next : null, nextOpts);
   };
   const clear = () => {
     cancelAnimationFrame(scan);
@@ -395,7 +318,7 @@ export const createResultsList = ({ container, controller, getIds }) => {
     actions.hidden = labelBar.hidden = sortBar.hidden = true;
     title.textContent = "Elementos";
     amount.textContent = "";
-    resetRows("Ejecuta una consulta para ver sus elementos.");
+    resetRows(EMPTY_MESSAGE);
   };
   const setVisible = (open) => {
     const changed = visible() !== open;
@@ -438,8 +361,9 @@ export const createResultsList = ({ container, controller, getIds }) => {
       else render();
     }
   });
-  metric.addEventListener("change", () => { if (!scan && visible()) sortEntries(); });
-  direction.addEventListener("change", () => { if (!scan && visible()) sortEntries(); });
+  const resort = () => { if (!scan && visible()) sortEntries(); };
+  metric.addEventListener("change", resort);
+  direction.addEventListener("change", resort);
   scroller.addEventListener("scroll", schedulePaint, { passive: true });
   scroller.addEventListener("click", (event) => {
     const purge = event.target.closest(".pod-result-purge");
