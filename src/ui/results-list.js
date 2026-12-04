@@ -141,9 +141,6 @@ export const createResultsList = ({ container, controller, getIds }) => {
   updateViewLock();
   mapControls.append(toggle, viewLock);
   const desktop = matchMedia("(min-width: 1050px)");
-  let manualOpen = false;
-  let dismissed = false;
-  let filterActive = false;
   let desiredWidth = Math.max(240, Number(readPreference("width")) || 300);
   const maxWidth = () => Math.max(240, app.clientWidth - (app.classList.contains("pod-sidebar-hidden") ? 328 : 656));
   const visible = () => !panel.hidden;
@@ -360,9 +357,7 @@ export const createResultsList = ({ container, controller, getIds }) => {
     scan = 0;
     actions.hidden = !collection;
     const active = Boolean(collection && controller.hasResultFilter());
-    if (active !== filterActive) { dismissed = false; filterActive = active; }
     title.textContent = active ? "Elementos filtrados" : "Elementos";
-    setVisible(manualOpen || (active && !dismissed));
     syncLabelKeys();
     if (!collection) {
       amount.textContent = "";
@@ -384,8 +379,6 @@ export const createResultsList = ({ container, controller, getIds }) => {
     collection = next?.features ? next : null;
     keyCollection = null;
     keyCount = -1;
-    filterActive = false;
-    dismissed = false;
     direction.value = "asc";
     idsExporter.setData(Boolean(collection?.features?.length));
     refresh(nextOpts);
@@ -398,8 +391,6 @@ export const createResultsList = ({ container, controller, getIds }) => {
     keyCollection = null;
     keyCount = -1;
     labelKey.replaceChildren();
-    filterActive = dismissed = false;
-    setVisible(manualOpen);
     idsExporter.setData(false);
     actions.hidden = labelBar.hidden = sortBar.hidden = true;
     title.textContent = "Elementos";
@@ -422,11 +413,8 @@ export const createResultsList = ({ container, controller, getIds }) => {
     desiredWidth = Math.max(240, Math.min(max, Math.round(value)));
     syncWidth();
   };
-  const hide = () => { manualOpen = false; dismissed = filterActive; refresh(); };
-  toggle.onclick = () => {
-    if (visible()) hide();
-    else { manualOpen = !filterActive; dismissed = false; refresh(); }
-  };
+  const hide = () => { setVisible(false); refresh(); };
+  toggle.onclick = () => { setVisible(!visible()); refresh(); };
   close.onclick = () => { hide(); toggle.focus(); };
   panel.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.stopPropagation(); hide(); toggle.focus(); } });
   desktop.addEventListener("change", () => { setVisible(visible()); schedulePaint(); });
@@ -464,10 +452,9 @@ export const createResultsList = ({ container, controller, getIds }) => {
     if (!row) return;
     const index = entries[Number(row.dataset.position)];
     if (index === undefined) return;
-    const selected = controller.selectResult(index);
+    controller.selectResult(index);
     idsExporter.refresh();
     render();
-    if (selected !== null && !desktop.matches) { hide(); toggle.focus(); }
   });
   scroller.addEventListener("keydown", (event) => {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
