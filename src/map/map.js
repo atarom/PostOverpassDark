@@ -17,6 +17,7 @@ const entries = (obj) => obj && typeof obj === "object" && !Array.isArray(obj) ?
 const rows = (items, linked = false) => items.sort(([a], [b]) => a.localeCompare(b)).map(([key, value]) => `<div class="tr"><div class="tk">${esc(key)}</div><div class="tv">${linked ? formatTagValue(key, value) : esc(val(value))}</div></div>`).join("");
 const section = (title, cls, items) => items.length ? `<section class="ps ${cls}"><div class="psh">${title}</div>${rows(items, cls === "tag")}</section>` : "";
 const popupIcon = (shape) => `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${shape}</svg>`;
+const toolIcon = (shape) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${shape}</svg>`;
 const POPUP_ICONS = {
   osm: popupIcon('<circle cx="10.5" cy="10.5" r="6.3"/><path d="m15.2 15.2 5.2 5.2"/>'),
   id: popupIcon('<path d="M4 20h4l11-11-4-4L4 16v4Z"/><path d="m13 7 4 4"/>'),
@@ -80,10 +81,12 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
   const { config, radius, intensity, opacity, weight, palette, radiusValue, intensityValue, opacityValue, weightValue, reset } = heatElements;
   const { Map: OlMap, View, Feature, Overlay, format: { GeoJSON }, geom: { Point }, layer: { Tile, WebGLVector, Heatmap }, source: { OSM, Vector }, proj: { fromLonLat } } = ol;
   const valid = (value, min, max, fallback) => Number.isFinite(+value) && +value >= min && +value <= max ? +value : fallback;
+  const normalizeHeat = (value) => ({ intensity: valid(value?.intensity, 0.25, 3, 1), radius: valid(value?.radius, 0.25, 3, 1), opacity: valid(value?.opacity, 0, 1, 0.88), weight: valid(value?.weight, 0.1, 5, 1), palette: COLORS[value?.palette] ? value.palette : "default" });
+  const heatInputs = [[intensity, intensityValue, "intensity"], [radius, radiusValue, "radius"], [opacity, opacityValue, "opacity"], [weight, weightValue, "weight"]];
   let heat = { ...DEFAULT_HEAT };
   try {
     const saved = JSON.parse(storage.getItem(heatStoreKey) || "{}");
-    heat = { intensity: valid(saved.intensity, 0.25, 3, 1), radius: valid(saved.radius, 0.25, 3, 1), opacity: valid(saved.opacity, 0, 1, 0.88), weight: valid(saved.weight, 0.1, 5, 1), palette: COLORS[saved.palette] ? saved.palette : "default" };
+    if (saved !== null) heat = normalizeHeat(saved);
   } catch {}
   const vars = DEFAULT_FILTER_VARS;
   const vectorSource = new Vector({ wrapX: false });
@@ -228,18 +231,19 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
   const format = new GeoJSON();
   let geo = null;
   let rendered = [];
-  const featureByIndex = (index) => {
+  const indexPosition = (index) => {
     let low = 0;
-    let high = rendered.length - 1;
-    while (low <= high) {
+    let high = rendered.length;
+    while (low < high) {
       const middle = (low + high) >>> 1;
-      const found = rendered[middle];
-      const value = found.get("podIndex");
-      if (value === index) return found;
-      if (value < index) low = middle + 1;
-      else high = middle - 1;
+      if (rendered[middle].get("podIndex") < index) low = middle + 1;
+      else high = middle;
     }
-    return null;
+    return low;
+  };
+  const featureByIndex = (index) => {
+    const feature = rendered[indexPosition(index)];
+    return feature?.get("podIndex") === index ? feature : null;
   };
   let selectedIndex = null;
   let resultsChanged = null;
@@ -256,21 +260,19 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
   const lastStyleVars = { ...vars };
   const vectorStyleVars = { ...vars };
   const heatStyleVars = { ...vars };
-  const syncStyleVars = (layer, applied) => {
+  const updateVars = (applied, next) => {
     const changed = {};
-    for (const [key, value] of Object.entries(lastStyleVars)) if (applied[key] !== value) changed[key] = value;
-    if (Object.keys(changed).length) {
-      Object.assign(applied, changed);
-      layer.updateStyleVariables(changed);
-    }
+    for (const [key, value] of Object.entries(next)) if (applied[key] !== value) changed[key] = value;
+    Object.assign(applied, changed);
+    return changed;
+  };
+  const syncStyleVars = (layer, applied) => {
+    const changed = updateVars(applied, lastStyleVars);
+    if (Object.keys(changed).length) layer.updateStyleVariables(changed);
   };
   const syncVectorStyles = () => {
     syncStyleVars(vectorLayer, vectorStyleVars);
-    let changed = false;
-    for (const [key, value] of Object.entries(lastStyleVars)) {
-      if (glowStyleVars[key] !== value) { glowStyleVars[key] = value; changed = true; }
-    }
-    if (changed) glowLayer.changed();
+    if (Object.keys(updateVars(glowStyleVars, lastStyleVars)).length) glowLayer.changed();
   };
   let lastRegexMatches = null;
   let options = {};
@@ -304,18 +306,17 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     heatDirty |= mask;
     if (renderMode.value === "heat") flushHeat();
   };
-  const basePass = (tags, opts, index) => {
-    if (opts.onlySelectedKey && opts.selectedKey && !Object.prototype.hasOwnProperty.call(tags, opts.selectedKey)) return { keep: 0, color: "" };
-    const selected = opts.selectedValue === null || opts.selectedValue === undefined ? null : matchesTagValue(tags, opts.selectedKey, opts.selectedValue, opts.countMode);
-    if (selected === false && opts.hideOtherValues) return { keep: 0, color: "" };
-    let color = "";
-    if (opts.regexEnabled && selected === null) {
+  const resultColor = (tags, opts, index) => {
+    if (opts.onlySelectedKey && opts.selectedKey && !Object.hasOwn(tags, opts.selectedKey)) return -1;
+    const selected = opts.selectedValue == null ? null : matchesTagValue(tags, opts.selectedKey, opts.selectedValue, opts.countMode);
+    if (selected === false && opts.hideOtherValues) return -1;
+    if (selected !== null) return hexPacked(selected ? opts.selectedValueColor || "#4abde1" : opts.otherValueColor || "#708b7a");
+    if (opts.regexEnabled) {
       const match = opts.regexMatches?.[index] ?? -1;
-      if (match >= 0) color = opts.regexColors?.[opts.regexSources[match]] || "";
-      else if (opts.regexOnly) return { keep: 0, color: "" };
+      if (match >= 0) return hexPacked(opts.regexColors?.[opts.regexSources[match]] || "");
+      if (opts.regexOnly) return -1;
     }
-    if (selected !== null) color = selected ? opts.selectedValueColor || "#4abde1" : opts.otherValueColor || "#708b7a";
-    return { keep: 1, color };
+    return hexPacked("");
   };
   const syncAttributes = (opts, force = false) => {
     const colorSignature = JSON.stringify([opts.selectedKey, opts.onlySelectedKey, opts.regexEnabled, opts.regexEnabled && opts.regexOnly, opts.regexEnabled && opts.regexColors, opts.selectedValue, opts.countMode, opts.selectedValueColor, opts.otherValueColor, opts.hideOtherValues]);
@@ -330,10 +331,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     for (let i = 0; i < rendered.length; i++) {
       const feature = rendered[i];
       const tags = featureTags(geo.features[feature.get("podIndex")]);
-      if (colorChanged) {
-        const attrs = basePass(tags, opts, feature.get("podIndex"));
-        feature.set("podColor", attrs.keep ? hexPacked(attrs.color) : -1, true);
-      }
+      if (colorChanged) feature.set("podColor", resultColor(tags, opts, feature.get("podIndex")), true);
       if (numericValues) numericValues[i] = numericValue(tags[opts.numericKey]);
     }
     if (numericChanged) setRanks("podValue", numericValues);
@@ -366,12 +364,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     syncAttributes(next);
     syncGeometryAttributes(next.geometryValues);
     syncSpatialAttributes(next.spatialScores);
-    const update = filterVariables(next, scales);
-    let changed = false;
-    for (const [key, value] of Object.entries(update)) {
-      if (lastStyleVars[key] !== value) { lastStyleVars[key] = value; changed = true; }
-    }
-    if (changed) {
+    if (Object.keys(updateVars(lastStyleVars, filterVariables(next, scales))).length) {
       if (renderMode.value === "heat") syncStyleVars(heatLayer, heatStyleVars);
       else syncVectorStyles();
     }
@@ -427,13 +420,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     closePopup();
     clearResultSelection();
     for (const index of [...new Set(indices)].sort((a, b) => b - a)) {
-      let low = 0;
-      let high = rendered.length;
-      while (low < high) {
-        const middle = (low + high) >>> 1;
-        if (rendered[middle].get("podIndex") < index) low = middle + 1;
-        else high = middle;
-      }
+      const low = indexPosition(index);
       if (rendered[low]?.get("podIndex") === index) {
         vectorSource.removeFeature(rendered[low]);
         rendered.splice(low, 1);
@@ -456,18 +443,20 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     const extent = vectorSource.getExtent();
     if (extent.every(Number.isFinite)) map.getView().fit(extent, { padding: [28, 28, 28, 28], maxZoom: 17, duration: 300 });
   };
-  const zoomAll = document.createElement("button");
-  zoomAll.type = "button";
-  zoomAll.textContent = "⛶";
-  zoomAll.title = "Zoom a todo";
-  zoomAll.setAttribute("aria-label", "Mostrar todas las entidades cargadas");
+  const mapButton = (html, label, title = label, className = "") => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.innerHTML = html;
+    if (label) button.setAttribute("aria-label", label);
+    if (title) button.title = title;
+    if (className) button.className = className;
+    return button;
+  };
+  const zoomAll = mapButton("⛶", "Mostrar todas las entidades cargadas", "Zoom a todo");
   zoomAll.addEventListener("click", () => fit(rendered));
   const zoomControl = map.getTargetElement().querySelector(".ol-zoom");
   zoomControl?.append(zoomAll);
-  const toolsToggle = document.createElement("button");
-  toolsToggle.type = "button";
-  toolsToggle.className = "pod-map-tools-toggle";
-  toolsToggle.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><circle cx="17.5" cy="6.5" r="3.5"/><path d="M3 16h8M7 12v8m8-7 6 6m0-6-6 6"/></svg>';
+  const toolsToggle = mapButton(toolIcon('<rect x="3" y="3" width="7" height="7" rx="1"/><circle cx="17.5" cy="6.5" r="3.5"/><path d="M3 16h8M7 12v8m8-7 6 6m0-6-6 6"/>'), "", "", "pod-map-tools-toggle");
   toolsToggle.setAttribute("aria-controls", "pod-map-tools-panel");
   toolsToggle.setAttribute("aria-expanded", "false");
   const toolsPanel = document.createElement("div");
@@ -514,25 +503,34 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     const active = [measureButton, circleButton, areaButton].some((button) => button.getAttribute("aria-pressed") === "true");
     toolsToggle.classList.toggle("is-active", active);
   };
-  const measureSource = new Vector({ wrapX: false });
+  const drawingLayer = (style) => {
+    const source = new Vector({ wrapX: false });
+    const layer = new ol.layer.Vector({ source, style });
+    map.addLayer(layer);
+    return { source, layer };
+  };
+  const drawingInteraction = (source, type, style) => {
+    const draw = new ol.interaction.Draw({ source, type, style, stopClick: true });
+    draw.setActive(false);
+    map.addInteraction(draw);
+    return draw;
+  };
+  const measureTooltipAt = (tooltips, text) => {
+    const label = document.createElement("div");
+    label.className = "pod-measure-tooltip";
+    if (text !== undefined) label.textContent = text;
+    const tooltip = new Overlay({ element: label, offset: [0, -12], positioning: "bottom-center", stopEvent: false, insertFirst: false });
+    map.addOverlay(tooltip);
+    tooltips.push(tooltip);
+    return tooltip;
+  };
   const measureStyle = { "stroke-color": "#a0d2ae", "stroke-width": 3, "circle-radius": 5, "circle-fill-color": "#a0d2ae", "circle-stroke-color": "#0a1511", "circle-stroke-width": 2 };
-  const measureLayer = new ol.layer.Vector({ source: measureSource, style: measureStyle });
-  map.addLayer(measureLayer);
-  const measureDraw = new ol.interaction.Draw({ source: measureSource, type: "LineString", style: measureStyle, stopClick: true });
-  measureDraw.setActive(false);
-  map.addInteraction(measureDraw);
-  const measureButton = document.createElement("button");
-  measureButton.type = "button";
-  measureButton.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17 17 4l3 3L7 20 4 17Z M10 11l3 3 M13 8l2 2 M7 14l2 2"/></svg>';
-  measureButton.title = "Medir distancias: clic para añadir puntos y doble clic para terminar";
-  measureButton.setAttribute("aria-label", "Medir distancias");
+  const { source: measureSource, layer: measureLayer } = drawingLayer(measureStyle);
+  const measureDraw = drawingInteraction(measureSource, "LineString", measureStyle);
+  const measureButton = mapButton(toolIcon('<path d="M4 17 17 4l3 3L7 20 4 17Z M10 11l3 3 M13 8l2 2 M7 14l2 2"/>'), "Medir distancias", "Medir distancias: clic para añadir puntos y doble clic para terminar");
   measureButton.setAttribute("aria-pressed", "false");
-  const clearMeasuresButton = document.createElement("button");
-  clearMeasuresButton.type = "button";
-  clearMeasuresButton.innerHTML = measureButton.innerHTML;
-  clearMeasuresButton.className = "pod-map-measurement-remove";
-  clearMeasuresButton.title = "Borrar mediciones de distancia";
-  clearMeasuresButton.setAttribute("aria-label", "Borrar mediciones de distancia");
+  const removeMeasurementsButton = (button, label) => mapButton(button.innerHTML, label, label, "pod-map-measurement-remove");
+  const clearMeasuresButton = removeMeasurementsButton(measureButton, "Borrar mediciones de distancia");
   clearMeasuresButton.disabled = true;
   let measuring = false;
   let measureGeometry = null;
@@ -545,11 +543,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     measureTooltip.setPosition(geometry.getLastCoordinate());
   };
   measureDraw.on("drawstart", ({ feature }) => {
-    const label = document.createElement("div");
-    label.className = "pod-measure-tooltip";
-    measureTooltip = new Overlay({ element: label, offset: [0, -12], positioning: "bottom-center", stopEvent: false, insertFirst: false });
-    map.addOverlay(measureTooltip);
-    measureTooltips.push(measureTooltip);
+    measureTooltip = measureTooltipAt(measureTooltips);
     measureGeometry = feature.getGeometry();
     measureGeometry.on("change", updateMeasure);
     updateMeasure({ target: measureGeometry });
@@ -596,22 +590,11 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     measureSource.clear();
     clearMeasuresButton.disabled = true;
   });
-  const circleSource = new Vector({ wrapX: false });
   const circleStyle = { "stroke-color": "#a0d2ae", "stroke-width": 2.5, "fill-color": "rgba(160,210,174,0.11)", "circle-radius": 5, "circle-fill-color": "#a0d2ae", "circle-stroke-color": "#0a1511", "circle-stroke-width": 2 };
-  const circleLayer = new ol.layer.Vector({ source: circleSource, style: circleStyle });
-  map.addLayer(circleLayer);
-  const circleButton = document.createElement("button");
-  circleButton.type = "button";
-  circleButton.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><path d="M12 12 19.4 8.8"/></svg>';
-  circleButton.title = "Medir círculo: clic en el centro, mueve el radio y doble clic para fijarlo";
-  circleButton.setAttribute("aria-label", "Medir círculo");
+  const { source: circleSource, layer: circleLayer } = drawingLayer(circleStyle);
+  const circleButton = mapButton(toolIcon('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><path d="M12 12 19.4 8.8"/>'), "Medir círculo", "Medir círculo: clic en el centro, mueve el radio y doble clic para fijarlo");
   circleButton.setAttribute("aria-pressed", "false");
-  const clearCirclesButton = document.createElement("button");
-  clearCirclesButton.type = "button";
-  clearCirclesButton.innerHTML = circleButton.innerHTML;
-  clearCirclesButton.className = "pod-map-measurement-remove";
-  clearCirclesButton.title = "Borrar círculos medidos";
-  clearCirclesButton.setAttribute("aria-label", "Borrar círculos medidos");
+  const clearCirclesButton = removeMeasurementsButton(circleButton, "Borrar círculos medidos");
   clearCirclesButton.disabled = true;
   const doubleClickZoom = map.getInteractions().getArray().find((interaction) => interaction instanceof ol.interaction.DoubleClickZoom);
   let restoreDoubleClickZoom = true;
@@ -623,15 +606,13 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
   let circleCenterPoint = null;
   let circleTooltip = null;
   const circleTooltips = [];
+  const resetCirclePreview = () => {
+    circleCenter = circleCenterLonLat = circlePolygon = circleRadiusLine = circleCenterPoint = circleTooltip = null;
+  };
   const cancelCirclePreview = () => {
     for (const feature of [circlePolygon, circleRadiusLine, circleCenterPoint]) if (feature) circleSource.removeFeature(feature);
     if (circleTooltip) { map.removeOverlay(circleTooltip); circleTooltips.splice(circleTooltips.indexOf(circleTooltip), 1); }
-    circleCenter = null;
-    circleCenterLonLat = null;
-    circlePolygon = null;
-    circleRadiusLine = null;
-    circleCenterPoint = null;
-    circleTooltip = null;
+    resetCirclePreview();
   };
   const updateCircle = (coordinate) => {
     if (!circleCenter) return 0;
@@ -676,12 +657,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     circleRadiusLine = new Feature({ geometry: new ol.geom.LineString([circleCenter, circleCenter]) });
     circleCenterPoint = new Feature({ geometry: new ol.geom.Point(circleCenter) });
     circleSource.addFeatures([circlePolygon, circleRadiusLine, circleCenterPoint]);
-    const label = document.createElement("div");
-    label.className = "pod-measure-tooltip";
-    label.textContent = "0 m";
-    circleTooltip = new Overlay({ element: label, offset: [0, -12], positioning: "bottom-center", stopEvent: false, insertFirst: false });
-    map.addOverlay(circleTooltip);
-    circleTooltips.push(circleTooltip);
+    circleTooltip = measureTooltipAt(circleTooltips, "0 m");
     circleTooltip.setPosition(circleCenter);
     clearCirclesButton.disabled = false;
   });
@@ -691,40 +667,22 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     event.preventDefault();
     if (circleCenter && updateCircle(event.coordinate) > 0) {
       circleTooltip.getElement().classList.add("is-complete");
-      circleCenter = null;
-      circleCenterLonLat = null;
-      circlePolygon = null;
-      circleRadiusLine = null;
-      circleCenterPoint = null;
-      circleTooltip = null;
+      resetCirclePreview();
     }
     return false;
   });
   measureButton.addEventListener("click", () => { if (!measuring && areaDrawing) setAreaDrawing(false); setMeasuring(!measuring); });
-  const areaSource = new Vector({ wrapX: false });
   const areaStyle = { "stroke-color": "#f4db9b", "stroke-width": 2, "fill-color": "rgba(244,219,155,0.13)", "circle-radius": 5, "circle-fill-color": "#f4db9b", "circle-stroke-color": "#0a1511", "circle-stroke-width": 2 };
-  const areaLayer = new ol.layer.Vector({ source: areaSource, style: areaStyle });
-  map.addLayer(areaLayer);
-  const areaDraw = new ol.interaction.Draw({ source: areaSource, type: "Polygon", style: areaStyle, stopClick: true });
-  areaDraw.setActive(false);
-  map.addInteraction(areaDraw);
-  const areaButton = document.createElement("button");
-  areaButton.type = "button";
-  const selectionIcon = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 8 7-5 9 5-2 8-8 5-7-7Z"/></svg>';
-  areaButton.innerHTML = selectionIcon;
-  areaButton.className = "pod-map-selection-add";
-  const clearAreaButton = document.createElement("button");
-  clearAreaButton.type = "button";
-  clearAreaButton.innerHTML = selectionIcon;
-  clearAreaButton.className = "pod-map-selection-remove";
-  clearAreaButton.title = "Eliminar todas las selecciones espaciales";
-  clearAreaButton.setAttribute("aria-label", "Eliminar todas las selecciones espaciales");
+  const { source: areaSource, layer: areaLayer } = drawingLayer(areaStyle);
+  const areaDraw = drawingInteraction(areaSource, "Polygon", areaStyle);
+  const selectionIcon = toolIcon('<path d="m4 8 7-5 9 5-2 8-8 5-7-7Z"/>');
+  const areaButton = mapButton(selectionIcon, "", "", "pod-map-selection-add");
+  const clearAreaButton = mapButton(selectionIcon, "Eliminar todas las selecciones espaciales", undefined, "pod-map-selection-remove");
   clearAreaButton.disabled = true;
   const areaGeometries = [];
   let areaDrawing = false;
   const areaControls = () => {
-    const selected = areaDrawing;
-    areaButton.setAttribute("aria-pressed", String(selected));
+    areaButton.setAttribute("aria-pressed", String(areaDrawing));
     areaButton.setAttribute("aria-label", areaDrawing ? "Cancelar dibujo de selección" : "Añadir selección espacial");
     areaButton.title = areaDrawing ? "Cancelar dibujo de selección" : "Añadir polígono de selección: clics para dibujar y doble clic para terminar";
     clearAreaButton.disabled = areaGeometries.length === 0;
@@ -754,21 +712,23 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
   const bboxTool = createQueryBBox({ ol, map, control: zoomControl, isBlocked: () => measuring || circleDrawing || areaDrawing, beforeDraw: () => { if (measuring) setMeasuring(false); if (circleDrawing) setCircleDrawing(false); if (areaDrawing) setAreaDrawing(false); closePopup(); } });
   measurementTools.append(measureButton, circleButton, clearMeasuresButton, clearCirclesButton);
   filterTools.append(areaButton, clearAreaButton);
-  const draw = (collection, { fitBounds = true, filters = options } = {}) => {
-    closePopup();
-    geo = collection;
-    options = filters;
+  const resetRenderState = (shared) => {
     rendered = [];
-    clearResultSelection();
     heatReady = false;
-    heatShared = true;
+    heatShared = shared;
     heatDirty = 0;
     vectorDirty = false;
     lastColorSignature = "";
     lastNumericKey = undefined;
-    lastGeometryValues = null;
-    lastSpatialFlags = null;
+    lastGeometryValues = lastSpatialFlags = null;
     scales = {};
+  };
+  const draw = (collection, { fitBounds = true, filters = options } = {}) => {
+    closePopup();
+    geo = collection;
+    options = filters;
+    clearResultSelection();
+    resetRenderState(true);
     heatSource.clear(true);
     vectorSource.clear(true);
     for (let i = 0; i < (collection.features || []).length; i++) {
@@ -832,13 +792,13 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
   };
   const getHeat = () => ({ ...heat });
   const setHeat = (options) => {
-    heat = { intensity: valid(options?.intensity, 0.25, 3, 1), radius: valid(options?.radius, 0.25, 3, 1), opacity: valid(options?.opacity, 0, 1, 0.88), weight: valid(options?.weight, 0.1, 5, 1), palette: COLORS[options?.palette] ? options.palette : "default" };
+    heat = normalizeHeat(options);
     heatUI();
     heatPaint();
   };
   const heatSave = () => storage.setItem(heatStoreKey, JSON.stringify(heat));
   const heatUI = () => {
-    [[intensity, intensityValue, "intensity"], [radius, radiusValue, "radius"], [opacity, opacityValue, "opacity"], [weight, weightValue, "weight"]].forEach(([input, output, key]) => { input.value = output.value = heat[key]; });
+    heatInputs.forEach(([input, output, key]) => { input.value = output.value = heat[key]; });
     palette.value = heat.palette;
     config.hidden = renderMode.value !== "heat";
   };
@@ -851,11 +811,12 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     if (heat.palette !== paintedHeat.palette) heatLayer.setGradient(COLORS[heat.palette]);
     paintedHeat = { ...heat };
   };
-  [[intensity, intensityValue, "intensity"], [radius, radiusValue, "radius"], [opacity, opacityValue, "opacity"], [weight, weightValue, "weight"]].forEach(([input, output, key]) => input.addEventListener("input", () => { heat[key] = +input.value; output.value = input.value; heatSave(); heatPaint(); }));
+  heatInputs.forEach(([input, output, key]) => input.addEventListener("input", () => { heat[key] = +input.value; output.value = input.value; heatSave(); heatPaint(); }));
   palette.onchange = () => { heat.palette = COLORS[palette.value] ? palette.value : "default"; heatSave(); heatPaint(); };
   reset.onclick = () => { heat = { ...DEFAULT_HEAT }; heatSave(); heatUI(); heatPaint(); };
+  const interactionBlocked = () => bboxTool.isDrawing() || bboxTool.isEditing() || measuring || circleDrawing || areaDrawing || renderMode.value === "heat";
   map.on("singleclick", (event) => {
-    if (bboxTool.isDrawing() || bboxTool.isEditing() || measuring || circleDrawing || areaDrawing || renderMode.value === "heat") return;
+    if (interactionBlocked()) return;
     const selected = map.forEachFeatureAtPixel(event.pixel, (feature) => feature, { hitTolerance: 3, layerFilter: (layer) => layer === vectorLayer });
     popupHits = collectPopupHits(vectorSource, event.coordinate, map.getView().getResolution(), isResultMatch, selected);
     if (!popupHits.length) { closePopup(); return; }
@@ -864,10 +825,19 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     showPopupHit(0);
   });
   map.on("pointermove", (event) => {
-    if (event.dragging || bboxTool.isDrawing() || bboxTool.isEditing() || measuring || circleDrawing || areaDrawing || renderMode.value === "heat") return;
+    if (event.dragging || interactionBlocked()) return;
     map.getTargetElement().style.cursor = bboxTool.cursorAt(event) || (map.hasFeatureAtPixel(event.pixel, { layerFilter: (layer) => layer === vectorLayer }) ? "pointer" : "");
   });
-  const clear = () => { closePopup(); clearResultSelection(); geo = null; rendered = []; heatReady = false; heatShared = false; heatDirty = 0; vectorDirty = false; lastColorSignature = ""; lastNumericKey = undefined; lastGeometryValues = null; lastSpatialFlags = null; scales = {}; lastRegexMatches = null; vectorSource.clear(true); heatSource.clear(true); heatLayer.setSource(heatSource); };
+  const clear = () => {
+    closePopup();
+    clearResultSelection();
+    geo = null;
+    resetRenderState(false);
+    lastRegexMatches = null;
+    vectorSource.clear(true);
+    heatSource.clear(true);
+    heatLayer.setSource(heatSource);
+  };
   createDrawingEditor({ ol, map, measureLayer, circleLayer, areaLayer, circleButton, onAreaChanged: notifySpatialChange });
   createEliBasemaps({ ol, map });
   heatUI();
