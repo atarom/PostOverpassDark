@@ -22,7 +22,7 @@ export const createEditor = ({ deps, queryNode, wrapMode, engine, defaults, onCh
   ];
   const words = (s) => s.split(" ");
   const setOf = (s) => new Set(words(s));
-  const opts = (a, type = "constant", detail) => [...a].map((label) => ({ label, type, detail }));
+  const opts = (a, detail, type = "constant") => Array.from(a, (label) => ({ label, type, detail }));
   const KW = setOf(
     "node way relation rel nw nr wr nwr area derived out foreach for if else convert make is_in map_to_area timeline local complete retro compare"
   );
@@ -223,34 +223,27 @@ export const createEditor = ({ deps, queryNode, wrapMode, engine, defaults, onCh
   });
   const COMP = {
     base: [
-      ...opts(KW, "keyword", "Overpass QL"),
-      ...opts(EVAL, "function", "Evaluador"),
-      ...opts(AT, undefined, "Literal"),
+      ...opts(KW, "Overpass QL", "keyword"),
+      ...opts(EVAL, "Evaluador", "function"),
+      ...opts(AT, "Literal"),
       { label: "t", type: "variable", detail: "Tags" }
     ],
-    out: opts(OUT, undefined, "Opción de out"),
-    local: opts(LOCAL, undefined, "Opción de local"),
-    count: opts(COUNTS, undefined, "Tipo de elemento"),
-    memberTypes: opts(MEMBER_TYPES, undefined, "Tipo de miembro"),
-    recurse: opts(RECURSE, undefined, "Recursión"),
-    settings: opts(SETTINGS, "keyword", "Ajuste global"),
-    format: opts(OUT_FORMATS, undefined, "Formato de salida"),
-    maxsize: opts(MAXSIZE_VALUES, undefined, "Memoria máxima"),
-    timeout: opts(TIMEOUT_VALUES, undefined, "Segundos"),
-    methods: opts(SET_METHODS, "function", "Conjunto"),
-    convert: opts(CONVERT_TYPES, undefined, "Tipo derivado"),
-    special: opts(SPECIAL_PROPS, undefined, "Propiedad especial"),
-    roles: ROLES.map((label) => ({
-      label: `"${label}"`,
-      type: "constant",
-      detail: "Rol"
-    })),
-    radius: opts(RADIUS_VALUES, undefined, "Metros"),
-    wayLink: opts(WAY_LINK_VALUES, undefined, "Número de vías"),
+    out: opts(OUT, "Opción de out"),
+    local: opts(LOCAL, "Opción de local"),
+    count: opts(COUNTS, "Tipo de elemento"),
+    memberTypes: opts(MEMBER_TYPES, "Tipo de miembro"),
+    settings: opts(SETTINGS, "Ajuste global", "keyword"),
+    format: opts(OUT_FORMATS, "Formato de salida"),
+    maxsize: opts(MAXSIZE_VALUES, "Memoria máxima"),
+    timeout: opts(TIMEOUT_VALUES, "Segundos"),
+    methods: opts(SET_METHODS, "Conjunto", "function"),
+    convert: opts(CONVERT_TYPES, "Tipo derivado"),
+    special: opts(SPECIAL_PROPS, "Propiedad especial"),
+    roles: opts(ROLES.map((label) => `"${label}"`), "Rol"),
+    radius: opts(RADIUS_VALUES, "Metros"),
+    wayLink: opts(WAY_LINK_VALUES, "Número de vías"),
     queryFilter,
-    csvSpecial: ["::type", "::id", "::lat", "::lon", "::count"].map(
-      (label) => ({ label, type: "constant", detail: "Campo CSV" })
-    )
+    csvSpecial: opts(["::type", "::id", "::lat", "::lon", "::count"], "Campo CSV")
   };
   const relDates = ["1day", "1month", "1year"],
     isoNow = () => new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
@@ -280,104 +273,54 @@ export const createEditor = ({ deps, queryNode, wrapMode, engine, defaults, onCh
       selection: { anchor: from + value.length + close.length }
     });
   };
+  const macro = (label, detail, type = "constant") => ({ label, apply: macroApply(label), type, detail });
+  const geocode = (detail) => ({ label: "geocodeArea", apply: "geocodeArea:", type: "function", detail });
   const macroOpts = () => [
-    ...[
-      ["bbox", "BBox"],
-      ["polygon", "Polígono de consulta"],
-      ["pod:searchArea", "Ámbito de búsqueda"],
-      ["center", "Centro"],
-      ["zoom", "Zoom"]
-    ].map(([label, name]) => ({
-      label,
-      apply: macroApply(label),
-      type: "constant",
-      detail: `${name} actual`
-    })),
-    {
-      label: "geocodeArea",
-      apply: "geocodeArea:",
-      type: "function",
-      detail: "Área por nombre"
-    },
-    ...relDates.map((x) => ({
-      label: `date:${x}`,
-      apply: macroApply(`date:${x}`),
-      type: "function",
-      detail: "Fecha relativa"
-    })),
+    macro("bbox", "BBox actual"),
+    macro("polygon", "Polígono de consulta actual"),
+    macro("pod:searchArea", "Ámbito de búsqueda actual"),
+    macro("center", "Centro actual"),
+    macro("zoom", "Zoom actual"),
+    geocode("Área por nombre"),
+    ...relDates.map((date) => macro(`date:${date}`, "Fecha relativa", "function")),
     { label: "style", apply: "style:\n\n}}", type: "keyword", detail: "MapCSS" }
   ];
+  const linePrefix = (ctx) => ctx.state.sliceDoc(ctx.state.doc.lineAt(ctx.pos).from, ctx.pos);
   const postpassComplete = (ctx) => {
-    const line = ctx.state.doc.lineAt(ctx.pos),
-      text = ctx.state.sliceDoc(line.from, ctx.pos),
-      m = text.match(/\{\{([^{}]*)$/);
-    if (m)
-      return {
-        from: ctx.pos - m[1].length,
-        options: [
-          {
-            label: "bbox",
-            apply: macroApply("bbox"),
-            type: "constant",
-            detail: "BBox PostGIS"
-          },
-          {
-            label: "polygon",
-            apply: macroApply("polygon"),
-            type: "constant",
-            detail: "Polígono de consulta PostGIS"
-          },
-          {
-            label: "pod:searchArea",
-            apply: macroApply("pod:searchArea"),
-            type: "constant",
-            detail: "Filtro de ámbito para geom"
-          },
-          {
-            label: "geocodeArea",
-            apply: "geocodeArea:",
-            type: "function",
-            detail: "ID de relación OSM por Nominatim o ID directo"
-          }
-        ],
-        validFor: /^[^{}]*$/
-      };
+    const m = linePrefix(ctx).match(/\{\{([^{}]*)$/);
+    if (m) return {
+      from: ctx.pos - m[1].length,
+      options: [
+        macro("bbox", "BBox PostGIS"),
+        macro("polygon", "Polígono de consulta PostGIS"),
+        macro("pod:searchArea", "Filtro de ámbito para geom"),
+        geocode("ID de relación OSM por Nominatim o ID directo")
+      ],
+      validFor: /^[^{}]*$/
+    };
     const word = ctx.matchBefore(/[A-Za-z_][\w$]*/);
     return !ctx.explicit && !word?.text
       ? null
       : {
           from: word?.from ?? ctx.pos,
-          options: opts(PP_FUNCS, "function", "PostGIS / PostgreSQL"),
+          options: opts(PP_FUNCS, "PostGIS / PostgreSQL", "function"),
           validFor: /^[\w$]*$/
         };
   };
   const overpassComplete = (ctx) => {
-    const line = ctx.state.doc.lineAt(ctx.pos),
-      text = ctx.state.sliceDoc(line.from, ctx.pos),
+    const text = linePrefix(ctx),
       doc = ctx.state.doc.toString(),
       word = ctx.matchBefore(/[A-Za-z_][\w-]*/),
       ident = /^[A-Za-z_][\w-]*$/;
-    const setOptions = () =>
-      opts(
-        new Set([
-          "_",
-          ...[...doc.matchAll(/->\s*\.([A-Za-z_][\w-]*)/g)].map(([, x]) => x)
-        ]),
-        "variable",
-        "Conjunto"
-      );
-    const res = (from, options, validFor = ident) => ({
-        from,
-        options,
-        validFor
-      }),
-      tail = (rx, options, validFor = ident) => {
-        const m = text.match(rx);
-        return m && res(ctx.pos - m[1].length, typeof options === "function" ? options(m[1]) : options, validFor);
-      };
+    const setOptions = () => opts(new Set(["_", ...Array.from(doc.matchAll(/->\s*\.([A-Za-z_][\w-]*)/g), ([, name]) => name)]), "Conjunto", "variable");
+    const res = (from, options, validFor = ident) => ({ from, options, validFor });
+    const tail = (rx, options, validFor = ident) => {
+      const m = text.match(rx);
+      return m && res(ctx.pos - m[1].length, typeof options === "function" ? options(m[1]) : options, validFor);
+    };
     const selector = String.raw`\b(?:node|way|relation|rel|nw|nr|wr|nwr)(?:\.[A-Za-z_][\w-]*)*(?:\[[^\]]*\]|\([^)]*\))*`;
     const rules = [
-      [/\{\{([^{}]*)$/, macroOpts(), /^[^{}]*$/],
+      [/\{\{([^{}]*)$/, macroOpts, /^[^{}]*$/],
       [/\[\s*(?:"(?:\\.|[^"\\])*"|[A-Za-z_][\w:-]*)\s*!?~\s*(?:"(?:\\.|[^"\\])*"|[A-Za-z_][\w:-]*)\s*,\s*(i?)$/i, [{ label: "i", type: "keyword", detail: "Ignorar mayúsculas/minúsculas" }], /^i?$/i],
       [/\[\s*out\s*:\s*([A-Za-z_]*)$/i, COMP.format],
       [/\[\s*maxsize\s*:\s*([0-9A-Za-z]*)$/i, COMP.maxsize, /^[0-9A-Za-z]*$/],
@@ -402,7 +345,7 @@ export const createEditor = ({ deps, queryNode, wrapMode, engine, defaults, onCh
       ],
       [
         /\btimeline\s*\(\s*([A-Za-z_]*)$/i,
-        opts(["node", "way", "rel"], "constant", "Tipo OSM")
+        opts(["node", "way", "rel"], "Tipo OSM")
       ],
       [
         /\b(?:retro|newer|changed)\s*(?:\(|:)\s*([^)]*)$/i,
@@ -418,7 +361,7 @@ export const createEditor = ({ deps, queryNode, wrapMode, engine, defaults, onCh
             String.raw`\(\s*(?:around|area|pivot|n|w|r|bn|bw|br)\.([A-Za-z_]*)$`,
           "i"
         ),
-        setOptions()
+        setOptions
       ],
       [
         new RegExp(
@@ -436,10 +379,10 @@ export const createEditor = ({ deps, queryNode, wrapMode, engine, defaults, onCh
       ],
       [
         /\b(?:node|way|relation|rel|nw|nr|wr|nwr|area|foreach|for|complete|around|pivot)\.([A-Za-z_]*)$/i,
-        setOptions()
+        setOptions
       ],
-      [/\b(?:foreach|for)\s+\.([A-Za-z_]*)$/i, setOptions()],
-      [/(?:^|[\s;(])\.([A-Za-z_]*)$/, setOptions()]
+      [/\b(?:foreach|for)\s+\.([A-Za-z_]*)$/i, setOptions],
+      [/(?:^|[\s;(])\.([A-Za-z_]*)$/, setOptions]
     ];
     for (const [rx, o, v] of rules) {
       const x = tail(rx, o, v);
@@ -509,15 +452,11 @@ export const createEditor = ({ deps, queryNode, wrapMode, engine, defaults, onCh
     lint = (x) =>
       x === "overpass" ? linter(overpassLint, { delay: 250 }) : [];
   const wrapComp = new Compartment();
-  const langComp = new Compartment();
-  const colorComp = new Compartment();
-  const themeComp = new Compartment();
-  const appearanceComp = new Compartment();
-  const completeComp = new Compartment();
-  const lintComp = new Compartment();
+  const wrapping = (value) => value === "wrap" ? EditorView.lineWrapping : [];
   const highlight = (x) => x === "qlever" ? [] : syntaxHighlighting(x === "postpass" ? sqlColors : colors);
   const theme = (x) => x === "overpass" ? [] : sqlTheme;
   const appearance = (x) => EditorView.editorAttributes.of({ class: x === "overpass" ? "pod-overpass" : "pod-sql" });
+  const engineExtensions = [language, highlight, theme, appearance, completion, lint].map((extension) => ({ compartment: new Compartment(), extension }));
   const queries = { ...defaults };
   let currentEngine = engine;
   const ed = new EditorView({
@@ -525,13 +464,8 @@ export const createEditor = ({ deps, queryNode, wrapMode, engine, defaults, onCh
     doc: queries[currentEngine],
     extensions: [
       setup,
-      langComp.of(language(currentEngine)),
-      colorComp.of(highlight(currentEngine)),
-      themeComp.of(theme(currentEngine)),
-      appearanceComp.of(appearance(currentEngine)),
-      completeComp.of(completion(currentEngine)),
-      lintComp.of(lint(currentEngine)),
-      wrapComp.of(wrapMode === "wrap" ? EditorView.lineWrapping : []),
+      ...engineExtensions.map(({ compartment, extension }) => compartment.of(extension(currentEngine))),
+      wrapComp.of(wrapping(wrapMode)),
       EditorView.contentAttributes.of({ "aria-label": "Consulta" }),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) onChange?.(update.state.doc.toString(), currentEngine);
@@ -540,13 +474,14 @@ export const createEditor = ({ deps, queryNode, wrapMode, engine, defaults, onCh
   });
   queryNode.replaceChildren(ed.dom);
   const getQuery = () => ed.state.doc.toString();
-  const setQuery = (text) => ed.dispatch({ changes: { from: 0, to: ed.state.doc.length, insert: text } });
+  const replaceQuery = (insert) => ({ from: 0, to: ed.state.doc.length, insert });
+  const setQuery = (text) => ed.dispatch({ changes: replaceQuery(text) });
   const setMode = (next) => {
     if (next === currentEngine) return;
     queries[currentEngine] = getQuery();
     currentEngine = next;
-    ed.dispatch({ changes: { from: 0, to: ed.state.doc.length, insert: queries[next] ?? "" }, effects: [langComp.reconfigure(language(next)), colorComp.reconfigure(highlight(next)), themeComp.reconfigure(theme(next)), appearanceComp.reconfigure(appearance(next)), completeComp.reconfigure(completion(next)), lintComp.reconfigure(lint(next))] });
+    ed.dispatch({ changes: replaceQuery(queries[next] ?? ""), effects: engineExtensions.map(({ compartment, extension }) => compartment.reconfigure(extension(next))) });
   };
-  const setWrap = (value) => ed.dispatch({ effects: wrapComp.reconfigure(value === "wrap" ? EditorView.lineWrapping : []) });
+  const setWrap = (value) => ed.dispatch({ effects: wrapComp.reconfigure(wrapping(value)) });
   return { getQuery, setQuery, setMode, setWrap, getEngine: () => currentEngine };
 };
