@@ -15,6 +15,7 @@ const distance = (a, b) => {
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(latA) * Math.cos(latB) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(Math.max(0, h))));
 };
+const samePoint = (a, b) => a[0] === b[0] && a[1] === b[1];
 const pathLength = (points, closed = false) => {
   if (!Array.isArray(points) || points.length < 2) return NaN;
   let total = 0;
@@ -23,7 +24,7 @@ const pathLength = (points, closed = false) => {
     if (!Number.isFinite(d)) return NaN;
     total += d;
   }
-  if (closed && (points[0][0] !== points.at(-1)[0] || points[0][1] !== points.at(-1)[1])) {
+  if (closed && !samePoint(points[0], points.at(-1))) {
     const last = distance(points.at(-1), points[0]);
     if (!Number.isFinite(last)) return NaN;
     total += last;
@@ -43,9 +44,9 @@ const ringArea = (ring) => {
   }
   return Math.abs(sum * R * R / 2);
 };
-const ringVertices = (points) => Array.isArray(points) && points.length ? points.length - (points.length > 1 && points[0][0] === points.at(-1)[0] && points[0][1] === points.at(-1)[1] ? 1 : 0) : 0;
+const ringVertices = (points) => Array.isArray(points) && points.length ? points.length - (points.length > 1 && samePoint(points[0], points.at(-1)) ? 1 : 0) : 0;
 const polygonMetrics = (rings) => {
-  if (!Array.isArray(rings) || !rings.length) return { area: NaN, perimeter: NaN, vertices: NaN };
+  if (!Array.isArray(rings) || !rings.length) return null;
   let area = 0;
   let perimeter = 0;
   let vertices = 0;
@@ -53,7 +54,7 @@ const polygonMetrics = (rings) => {
     const a = ringArea(rings[i]);
     const p = pathLength(rings[i], true);
     const v = ringVertices(rings[i]);
-    if (!Number.isFinite(a) || !Number.isFinite(p) || v < 3) return { area: NaN, perimeter: NaN, vertices: NaN };
+    if (!Number.isFinite(a) || !Number.isFinite(p) || v < 3) return null;
     area += i === 0 ? a : -a;
     perimeter += p;
     vertices += v;
@@ -88,7 +89,7 @@ const geometryMetrics = (geometry) => {
     let vertices = 0;
     for (const polygon of polygons) {
       const item = polygonMetrics(polygon);
-      if (!Number.isFinite(item.area) || !Number.isFinite(item.perimeter)) return result;
+      if (!item || !Number.isFinite(item.area) || !Number.isFinite(item.perimeter)) return result;
       area += item.area;
       perimeter += item.perimeter;
       vertices += item.vertices;
@@ -98,106 +99,63 @@ const geometryMetrics = (geometry) => {
     result.vertices = vertices;
   }
   if (type === "GeometryCollection" && Array.isArray(geometry.geometries)) {
-    const totals = { length: 0, area: 0, perimeter: 0, vertices: 0 };
-    const counts = { length: 0, area: 0, perimeter: 0, vertices: 0 };
     for (const part of geometry.geometries) {
       const item = geometryMetrics(part);
-      for (const mode of BASIC_MODES) if (Number.isFinite(item[mode.key])) { totals[mode.key] += item[mode.key]; counts[mode.key]++; }
+      for (const { key } of BASIC_MODES) if (Number.isFinite(item[key])) result[key] = (Number.isNaN(result[key]) ? 0 : result[key]) + item[key];
     }
-    for (const mode of BASIC_MODES) if (counts[mode.key]) result[mode.key] = totals[mode.key];
   }
   return result;
 };
-const lowerBound = (list, target) => {
+const bound = (list, target, inclusive = false) => {
   let low = 0;
   let high = list.length;
-  while (low < high) { const mid = (low + high) >>> 1; if (list[mid] < target) low = mid + 1; else high = mid; }
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if (list[mid] < target || inclusive && list[mid] === target) low = mid + 1;
+    else high = mid;
+  }
   return low;
 };
-const upperBound = (list, target) => {
-  let low = 0;
-  let high = list.length;
-  while (low < high) { const mid = (low + high) >>> 1; if (list[mid] <= target) low = mid + 1; else high = mid; }
-  return low;
+const element = (tag, properties = {}, attributes = {}) => {
+  const node = Object.assign(document.createElement(tag), properties);
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+  return node;
+};
+const rangeControls = (text) => {
+  const label = element("label");
+  const output = element("output");
+  const input = element("input", { type: "range" });
+  label.append(text, output);
+  return [label, output, input];
+};
+const selectControls = (text, choices) => {
+  const label = element("label", { textContent: text });
+  const select = element("select");
+  for (const [value, textContent] of choices) select.append(element("option", { value, textContent }));
+  label.append(select);
+  return [label, select];
 };
 export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) => {
-  const details = document.createElement("details");
-  details.className = "analysis-box pod-geometry";
-  const summary = document.createElement("summary");
-  summary.textContent = "Geometría";
-  const body = document.createElement("div");
-  body.className = "analysis-body";
-  const tabs = document.createElement("div");
-  tabs.className = "pod-geometry-tabs";
-  tabs.setAttribute("role", "tablist");
-  tabs.setAttribute("aria-label", "Tipo de medida geométrica");
-  const panel = document.createElement("div");
-  panel.id = "podGeometryPanel";
-  panel.setAttribute("role", "tabpanel");
-  panel.setAttribute("aria-label", "Distribución geométrica");
-  const enabled = document.createElement("input");
-  enabled.type = "checkbox";
-  enabled.setAttribute("aria-label", "Activar Geometría");
-  summary.classList.add("pod-filter-summary");
+  const details = element("details", { className: "analysis-box pod-geometry" });
+  const summary = element("summary", { textContent: "Geometría", className: "pod-filter-summary" });
+  const body = element("div", { className: "analysis-body" });
+  const tabs = element("div", { className: "pod-geometry-tabs" }, { role: "tablist", "aria-label": "Tipo de medida geométrica" });
+  const panel = element("div", { id: "podGeometryPanel" }, { role: "tabpanel", "aria-label": "Distribución geométrica" });
+  const enabled = element("input", { type: "checkbox" }, { "aria-label": "Activar Geometría" });
   summary.prepend(enabled);
-  const resetButton = document.createElement("button");
-  resetButton.type = "button";
-  resetButton.textContent = "Restablecer";
-  const status = document.createElement("div");
-  status.className = "pod-geometry-status";
-  const statusLine = document.createElement("div");
-  statusLine.className = "pod-geometry-statusline";
+  const resetButton = element("button", { type: "button", textContent: "Restablecer" });
+  const status = element("div", { className: "pod-geometry-status" });
+  const statusLine = element("div", { className: "pod-geometry-statusline" });
   statusLine.append(status, resetButton);
-  const hiddenAnchor = document.createElement("input");
-  hiddenAnchor.type = "hidden";
-  hiddenAnchor.value = "length";
-  const minLabel = document.createElement("label");
-  const minOutput = document.createElement("output");
-  minLabel.append("Mínimo ", minOutput);
-  const minInput = document.createElement("input");
-  minInput.type = "range";
-  const maxLabel = document.createElement("label");
-  const maxOutput = document.createElement("output");
-  maxLabel.append("Máximo ", maxOutput);
-  const maxInput = document.createElement("input");
-  maxInput.type = "range";
-  const shapeTools = document.createElement("div");
-  shapeTools.className = "pod-shape-tools";
-  shapeTools.hidden = true;
-  const shapeTypeLabel = document.createElement("label");
-  shapeTypeLabel.textContent = "Índice de forma";
-  const shapeType = document.createElement("select");
-  for (const [value, label] of [["anomaly", "Anomalías adaptativas"], ["compactness", "Compacidad"], ["irregularity", "Irregularidad"]]) {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = label;
-    shapeType.append(option);
-  }
-  shapeTypeLabel.append(shapeType);
-  const scopeLabel = document.createElement("label");
-  scopeLabel.textContent = "Comparar con";
-  const scope = document.createElement("select");
-  for (const [value, label] of [["all", "Todos los polígonos"], ["filtered", "Otros filtros activos"]]) {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = label;
-    scope.append(option);
-  }
-  scopeLabel.append(scope);
-  const sensitivityLabel = document.createElement("label");
-  sensitivityLabel.textContent = "Sensibilidad";
-  const sensitivity = document.createElement("select");
-  for (const value of [1, 5, 10, 20]) {
-    const option = document.createElement("option");
-    option.value = String(value);
-    option.textContent = `Hasta el ${value} % más atípico`;
-    sensitivity.append(option);
-  }
+  const hiddenAnchor = element("input", { type: "hidden", value: "length" });
+  const [minLabel, minOutput, minInput] = rangeControls("Mínimo ");
+  const [maxLabel, maxOutput, maxInput] = rangeControls("Máximo ");
+  const shapeTools = element("div", { className: "pod-shape-tools", hidden: true });
+  const [shapeTypeLabel, shapeType] = selectControls("Índice de forma", [["anomaly", "Anomalías adaptativas"], ["compactness", "Compacidad"], ["irregularity", "Irregularidad"]]);
+  const [scopeLabel, scope] = selectControls("Comparar con", [["all", "Todos los polígonos"], ["filtered", "Otros filtros activos"]]);
+  const [sensitivityLabel, sensitivity] = selectControls("Sensibilidad", [1, 5, 10, 20].map((value) => [String(value), `Hasta el ${value} % más atípico`]));
   sensitivity.value = "5";
-  sensitivityLabel.append(sensitivity);
-  const shapeHint = document.createElement("div");
-  shapeHint.className = "pod-shape-hint";
-  shapeHint.textContent = "Se comparan las formas del conjunto cargado. Una forma atípica no implica un error OSM.";
+  const shapeHint = element("div", { className: "pod-shape-hint", textContent: "Se comparan las formas del conjunto cargado. Una forma atípica no implica un error OSM." });
   shapeTools.append(shapeTypeLabel, scopeLabel, sensitivityLabel, shapeHint);
   panel.append(shapeTools, statusLine, hiddenAnchor, minLabel, minInput, maxLabel, maxInput);
   body.append(tabs, panel);
@@ -210,6 +168,7 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
   let rangeState = {};
   let pendingShapeRange = null;
   let mode = "length";
+  const isAnomaly = () => mode === "shape" && shapeType.value === "anomaly";
   let frame = 0;
   let shapeFrame = 0;
   let shapeTimer = 0;
@@ -224,12 +183,16 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
   let shapeReferenceCount = 0;
   let shapeReferenceSignature = null;
   let startingShapeModel = false;
-  const cancelShape = () => {
-    cancelAnimationFrame(shapeFrame);
+  const stopModel = () => {
     clearTimeout(shapeTimer);
+    shapeTimer = 0;
     shapeWorker?.terminate();
     shapeWorker = null;
-    shapeFrame = shapeTimer = 0;
+  };
+  const cancelShape = () => {
+    cancelAnimationFrame(shapeFrame);
+    shapeFrame = 0;
+    stopModel();
     shapeVersion++;
   };
   const buildShape = () => {
@@ -264,7 +227,7 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
         shapeCount = completed;
         shapeValues.compactness = compact;
         shapeValues.irregularity = irregular;
-        if (mode === "shape" && shapeType.value === "anomaly") requestModel();
+        if (isAnomaly()) requestModel();
         else updateShapeView();
       }
     };
@@ -273,16 +236,13 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
   const shapeValues = {};
   const requestModel = () => {
     if (!shapeComputed || !packedShapes || !collection.features.length) return;
-    clearTimeout(shapeTimer);
-    shapeTimer = 0;
-    shapeWorker?.terminate();
-    shapeWorker = null;
+    stopModel();
     const version = ++shapeVersion;
     const reference = scope.value === "filtered" ? getShapeReference?.() || null : null;
     shapeValues.anomaly = null;
     shapeScores = null;
     shapeReasons = null;
-    if (mode === "shape" && shapeType.value === "anomaly") {
+    if (isAnomaly()) {
       metrics.shape = null;
       sorted.shape = null;
       histogram.clear();
@@ -304,7 +264,7 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
       shapeReasons = data.reasons;
       shapeReferenceCount = data.size;
       shapeValues.anomaly = shapeScores;
-      if (shapeType.value === "anomaly" && mode === "shape") updateShapeView();
+      if (isAnomaly()) updateShapeView();
     };
     worker.onerror = () => {
       if (version !== shapeVersion) return;
@@ -328,15 +288,7 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
     emit();
   };
   const buttons = MODES.map((entry, index) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "pod-geometry-tab";
-    button.id = `podGeomTab${index}`;
-    button.setAttribute("role", "tab");
-    button.setAttribute("aria-controls", panel.id);
-    button.textContent = ["Long.", "Sup.", "Perím.", "Vért.", "Forma"][index];
-    button.title = entry.label;
-    button.setAttribute("aria-label", entry.label);
+    const button = element("button", { type: "button", className: "pod-geometry-tab", id: `podGeomTab${index}`, textContent: ["Long.", "Sup.", "Perím.", "Vért.", "Forma"][index], title: entry.label }, { role: "tab", "aria-controls": panel.id, "aria-label": entry.label });
     tabs.append(button);
     return button;
   });
@@ -357,24 +309,27 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
     return sorted[mode];
   };
   const histogram = createNumericHistogram({ anchor: hiddenAnchor, minInput, maxInput, getCollection: () => histogramSource, getValue: (index, key) => metrics?.[key]?.[index] ?? NaN, formatter: format, onRange: () => { updateOutputs(); updateStatus(); emitFrame(); } });
-  const options = () => ({ geometryEnabled: Boolean(enabled.checked && metrics?.[mode] && getSorted().length), geometryValues: metrics?.[mode] || null, geometryMode: mode, geometryShapeType: mode === "shape" ? shapeType.value : "", geometryReasons: mode === "shape" && shapeType.value === "anomaly" ? shapeReasons : null, geometryMin: Number(minInput.value), geometryMax: Number(maxInput.value) });
+  const options = () => ({ geometryEnabled: Boolean(enabled.checked && metrics?.[mode] && getSorted().length), geometryValues: metrics?.[mode] || null, geometryMode: mode, geometryShapeType: mode === "shape" ? shapeType.value : "", geometryReasons: isAnomaly() ? shapeReasons : null, geometryMin: Number(minInput.value), geometryMax: Number(maxInput.value) });
   const emit = () => onChange?.();
   const emitFrame = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(emit); };
-  const selectedMode = () => MODES.find((entry) => entry.key === mode);
-  const display = (value) => `${format.format(value)}${selectedMode().unit ? " " + selectedMode().unit : ""}${mode === "shape" && shapeType.value === "anomaly" ? " %" : ""}`;
+  const display = (value) => {
+    const unit = isAnomaly() ? "%" : MODES.find((entry) => entry.key === mode).unit;
+    return `${format.format(value)}${unit ? " " + unit : ""}`;
+  };
   const updateOutputs = () => {
-    minOutput.textContent = display(Number(minInput.value));
-    maxOutput.textContent = display(Number(maxInput.value));
-    if (metrics) rangeState[mode] = [Number(minInput.value), Number(maxInput.value)];
+    const range = [Number(minInput.value), Number(maxInput.value)];
+    minOutput.textContent = display(range[0]);
+    maxOutput.textContent = display(range[1]);
+    if (metrics) rangeState[mode] = range;
   };
   const updateStatus = () => {
     if (mode === "shape" && (!shapeComputed || shapeType.value === "anomaly" && !shapeScores)) return;
     const list = getSorted();
-    if (mode === "shape" && shapeType.value === "anomaly" && shapeReferenceCount < 30) {
+    if (isAnomaly() && shapeReferenceCount < 30) {
       status.textContent = `Se necesitan 30 polígonos de referencia como mínimo (${format.format(shapeReferenceCount)}).`;
       return;
     }
-    const inside = upperBound(list, Number(maxInput.value)) - lowerBound(list, Number(minInput.value));
+    const inside = bound(list, Number(maxInput.value), true) - bound(list, Number(minInput.value));
     status.textContent = mode === "shape" ? `${format.format(shapeCount)} polígonos · ${shapeType.value === "anomaly" ? `${format.format(shapeReferenceCount)} referencia · ` : ""}${format.format(inside)} en rango` : `${format.format(list.length)} geometrías medibles · ${format.format(inside)} en el rango`;
   };
   const syncMode = (restored) => {
@@ -386,12 +341,11 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
     });
     hiddenAnchor.value = mode;
     shapeTools.hidden = mode !== "shape";
-    scopeLabel.hidden = mode !== "shape" || shapeType.value !== "anomaly";
-    sensitivityLabel.hidden = mode !== "shape" || shapeType.value !== "anomaly";
+    scopeLabel.hidden = sensitivityLabel.hidden = !isAnomaly();
     const list = getSorted();
-    const min = mode === "shape" && shapeType.value === "anomaly" ? 0 : list[0] ?? 0;
-    const max = mode === "shape" && shapeType.value === "anomaly" ? 100 : list.at(-1) ?? 0;
-    const range = restored || (mode === "shape" && shapeType.value === "anomaly" ? [Math.max(min, 100 - Number(sensitivity.value)), 100] : rangeState[mode] || [min, max]);
+    const min = isAnomaly() ? 0 : list[0] ?? 0;
+    const max = isAnomaly() ? 100 : list.at(-1) ?? 0;
+    const range = restored || (isAnomaly() ? [Math.max(min, 100 - Number(sensitivity.value)), 100] : rangeState[mode] || [min, max]);
     for (const input of [minInput, maxInput]) {
       input.min = String(min);
       input.max = String(max);
@@ -438,17 +392,15 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
   });
   shapeType.onchange = () => {
     pendingShapeRange = null;
-    if (shapeType.value === "anomaly") {
-      if (shapeComputed && !shapeScores) requestModel();
-      else updateShapeView();
-    } else updateShapeView();
+    if (shapeType.value === "anomaly" && shapeComputed && !shapeScores) requestModel();
+    else updateShapeView();
     syncMode();
   };
   scope.onchange = () => {
     shapeReferenceSignature = null;
-    if (mode === "shape" && shapeComputed && shapeType.value === "anomaly") requestModel();
+    if (isAnomaly() && shapeComputed) requestModel();
   };
-  sensitivity.onchange = () => { pendingShapeRange = null; if (mode === "shape" && shapeType.value === "anomaly" && shapeScores) { syncMode(); emit(); } };
+  sensitivity.onchange = () => { pendingShapeRange = null; if (isAnomaly() && shapeScores) { syncMode(); emit(); } };
   enabled.onchange = emit;
   const sliderInput = (left) => {
     if (Number(minInput.value) > Number(maxInput.value)) {
@@ -517,17 +469,12 @@ export const createGeometryAnalysis = ({ anchor, onChange, getShapeReference }) 
     if (startingShapeModel) { shapeReferenceSignature = signature; return; }
     if (!force && shapeReferenceSignature && signature.every((value, index) => value === shapeReferenceSignature[index])) return;
     shapeReferenceSignature = signature;
-    clearTimeout(shapeTimer);
-    shapeTimer = 0;
-    if (shapeWorker) {
-      shapeWorker.terminate();
-      shapeWorker = null;
-      shapeVersion++;
-    }
-    if (mode === "shape" && shapeType.value === "anomaly") {
+    if (shapeWorker) shapeVersion++;
+    stopModel();
+    if (isAnomaly()) {
       shapeTimer = setTimeout(() => {
         shapeTimer = 0;
-        if (mode === "shape" && shapeType.value === "anomaly" && scope.value === "filtered") requestModel();
+        if (isAnomaly() && scope.value === "filtered") requestModel();
         else invalidateShapeReference();
       }, 300);
     } else invalidateShapeReference();
