@@ -31,10 +31,8 @@ const PRESETS = { overpass: OVERPASS_PRESETS, postpass: POSTPASS_PRESETS, qlever
 const MODE_LABELS = { overpass: "Overpass QL", postpass: "Postpass SQL", qlever: "QLever SPARQL" };
 const initializeApp = (deps) => {
   const [status, dataOutput, dataView, runButton, endpoint, overlay, overlayLog, copyButton, queryNode, wrapLines, renderMode, presetToggle, presetPanel, presetList] = "status dataOutput dataView runBtn endpoint ov ovLog copyDataBtn query wrapLines renderMode presetToggle presetPanel presetList".split(" ").map($);
-  const wrap = storage.getItem(STORE.wrap) === "wrap" ? "wrap" : "scroll";
-  const mode = storage.getItem(STORE.mode) === "heat" ? "heat" : "normal";
-  wrapLines.value = wrap;
-  renderMode.value = mode;
+  const wrap = wrapLines.value = storage.getItem(STORE.wrap) === "wrap" ? "wrap" : "scroll";
+  renderMode.value = storage.getItem(STORE.mode) === "heat" ? "heat" : "normal";
   const getEngine = () => {
     const engine = endpoint.selectedOptions[0]?.dataset.engine;
     return Object.hasOwn(PRESETS, engine) ? engine : "overpass";
@@ -49,20 +47,18 @@ const initializeApp = (deps) => {
     queryNode.parentElement.dataset.queryMode = next;
     cooldown?.sync();
   };
-  const cfg = $("cfg");
   const cfgToggle = $("cfgToggle");
-  const panels = [{ panel: presetPanel, toggle: presetToggle }, { panel: cfg, toggle: cfgToggle }];
-  const closePanel = ({ panel, toggle }) => {
-    panel.hidden = true;
-    toggle.setAttribute("aria-expanded", "false");
+  const presetMenu = { panel: presetPanel, toggle: presetToggle };
+  const configMenu = { panel: $("cfg"), toggle: cfgToggle };
+  const panels = [presetMenu, configMenu];
+  const setPanel = ({ panel, toggle }, open = false) => {
+    panel.hidden = !open;
+    toggle.setAttribute("aria-expanded", String(open));
   };
   const togglePanel = (target) => {
     const opening = target.panel.hidden;
-    for (const item of panels) closePanel(item);
-    if (opening) {
-      target.panel.hidden = false;
-      target.toggle.setAttribute("aria-expanded", "true");
-    }
+    for (const item of panels) setPanel(item);
+    if (opening) setPanel(target, true);
     return opening;
   };
   const syncPreset = () => {
@@ -82,17 +78,16 @@ const initializeApp = (deps) => {
       button.type = "button";
       button.className = "preset-item";
       button.dataset.index = String(index);
-      const title = document.createElement("span");
-      title.className = "preset-item-title";
-      title.textContent = preset.title;
-      const description = document.createElement("span");
-      description.className = "preset-item-description";
-      description.textContent = preset.description;
-      button.append(title, description);
+      for (const key of ["title", "description"]) {
+        const span = document.createElement("span");
+        span.className = `preset-item-${key}`;
+        span.textContent = preset[key];
+        button.append(span);
+      }
       button.onclick = () => {
         editor.setQuery(preset.query);
         syncPreset();
-        closePanel(panels[0]);
+        setPanel(presetMenu);
         presetToggle.focus();
       };
       presetList.append(button);
@@ -100,8 +95,9 @@ const initializeApp = (deps) => {
     syncPreset();
   };
   editor = createEditor({ deps, queryNode, wrapMode: wrap, engine: getEngine(), defaults, onChange: () => { syncPreset(); cooldown?.sync(); } });
-  const simpleEditor = createSimpleEditor({ deps, parent: $("simpleQuery"), onChange: () => cooldown?.sync(), onActivate: () => setQueryMode("simple") });
-  const simpleArea = createSimpleAreaInput({ parent: $("simpleQueryRow"), onActivate: () => setQueryMode("simple"), onChange: () => cooldown?.sync() });
+  const simpleEvents = { onChange: () => cooldown?.sync(), onActivate: () => setQueryMode("simple") };
+  const simpleEditor = createSimpleEditor({ deps, parent: $("simpleQuery"), ...simpleEvents });
+  const simpleArea = createSimpleAreaInput({ parent: $("simpleQueryRow"), ...simpleEvents });
   const getSimpleArea = () => simpleArea.value.trim();
   const namedSimpleQuery = async (text, engine, name, signal, log = () => {}) => {
     const template = buildSimpleTemplate(text, engine);
@@ -112,32 +108,44 @@ const initializeApp = (deps) => {
   for (const event of ["pointerdown", "focusin"]) queryNode.addEventListener(event, () => setQueryMode("advanced"));
   presetList.addEventListener("click", (event) => { if (event.target.closest(".preset-item")) setQueryMode("advanced"); }, true);
   renderPresets();
-  presetToggle.onclick = () => {
-    if (togglePanel(panels[0])) (presetList.querySelector('[aria-pressed="true"]') || presetList.firstElementChild)?.focus();
-    else presetToggle.focus();
+  const toggleWithFocus = (menu, first) => {
+    if (togglePanel(menu)) first()?.focus();
+    else menu.toggle.focus();
   };
-  const mapController = createMapController({ ol: deps.ol, storage, heatStoreKey: STORE.heat, renderMode, heatElements: { config: $("heatCfg"), radius: $("heatRadius"), intensity: $("heatIntensity"), opacity: $("heatOpacity"), weight: $("heatWeight"), palette: $("heatPalette"), radiusValue: $("heatRadiusVal"), intensityValue: $("heatIntensityVal"), opacityValue: $("heatOpacityVal"), weightValue: $("heatWeightVal"), reset: $("heatReset") } });
+  presetToggle.onclick = () => toggleWithFocus(presetMenu, () => presetList.querySelector('[aria-pressed="true"]') || presetList.firstElementChild);
+  const groupNodes = (names, prefix = "") => Object.fromEntries(names.split(" ").map((name) => [name, $(prefix ? prefix + name[0].toUpperCase() + name.slice(1) : name)]));
+  const heatElements = { ...groupNodes("radius intensity opacity weight palette reset", "heat"), config: $("heatCfg") };
+  for (const key of ["radius", "intensity", "opacity", "weight"]) heatElements[key + "Value"] = $("heat" + key[0].toUpperCase() + key.slice(1) + "Val");
+  const mapController = createMapController({ ol: deps.ol, storage, heatStoreKey: STORE.heat, renderMode, heatElements });
   const map = mapController.map;
-  const getCustomBBox = mapController.bboxTool.get;
-  const getPolygon = mapController.bboxTool.getPolygon;
-  const isWorld = mapController.bboxTool.isWorld;
-  const searchBounds = () => bboxBounds(getCustomBBox() ?? visibleBBox(map,deps.ol));
+  const { get: getCustomBBox, getPolygon, isWorld } = mapController.bboxTool;
+  const searchBounds = () => bboxBounds(getCustomBBox() ?? visibleBBox(map, deps.ol));
   cooldown = createQueryCooldown({ editor: { getQuery: getActiveQuery }, endpoint, map, ol: deps.ol, button: runButton, isBusy: () => busy, getMode: () => queryMode, getCustomBBox, getPolygon, getArea: getSimpleArea });
-  cfgToggle.onclick = () => togglePanel(panels[1]);
+  cfgToggle.onclick = () => togglePanel(configMenu);
   document.addEventListener("pointerdown", (event) => {
-    for (const item of panels) if (!item.panel.hidden && !item.panel.contains(event.target) && !item.toggle.contains(event.target)) closePanel(item);
+    for (const item of panels) if (!item.panel.hidden && !item.panel.contains(event.target) && !item.toggle.contains(event.target)) setPanel(item);
   });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
     for (const item of panels) if (!item.panel.hidden) {
-      closePanel(item);
+      setPanel(item);
       item.toggle.focus();
     }
   });
-  const sharedAdvancedQuery = (text,engine) => getCustomBBox() || /\{\{\s*pod:searchArea\s*\}\}/i.test(text) || engine === "postpass" && /\{\{\s*bbox\s*\}\}/i.test(text) ? freezeSpatial(text,engine,searchBounds(),getPolygon(),!getCustomBBox(),isWorld()) : text;
+  const sharedAdvancedQuery = (text, engine) => getCustomBBox() || /\{\{\s*pod:searchArea\s*\}\}/i.test(text) || engine === "postpass" && /\{\{\s*bbox\s*\}\}/i.test(text) ? freezeSpatial(text, engine, searchBounds(), getPolygon(), !getCustomBBox(), isWorld()) : text;
+  const simpleQuery = (text, engine) => buildSimpleQuery(text, engine, searchBounds(), getPolygon(), isWorld());
+  const getPosition = () => {
+    const view = map.getView();
+    const [longitude, latitude] = deps.ol.proj.toLonLat(view.getCenter());
+    return { longitude, latitude, zoom: view.getZoom() };
+  };
+  const setPosition = ({ longitude, latitude, zoom }) => {
+    map.getView().setCenter(deps.ol.proj.fromLonLat([longitude, latitude]));
+    map.getView().setZoom(zoom);
+  };
   const shareState = (query, autoRun = true) => {
-    const [longitude, latitude] = deps.ol.proj.toLonLat(map.getView().getCenter());
-    return { query: query ?? (queryMode === "simple" ? buildSimpleQuery(getActiveQuery(),editor.getEngine(),searchBounds(),getPolygon(),isWorld()) : sharedAdvancedQuery(getActiveQuery(),editor.getEngine())), longitude: ((longitude + 180) % 360 + 360) % 360 - 180, latitude, zoom: map.getView().getZoom(), endpoint: endpoint.value, heatMode: renderMode.value === "heat", heat: mapController.getHeat(), autoRun };
+    const { longitude, latitude, zoom } = getPosition();
+    return { query: query ?? (queryMode === "simple" ? simpleQuery(getActiveQuery(), editor.getEngine()) : sharedAdvancedQuery(getActiveQuery(), editor.getEngine())), longitude: ((longitude + 180) % 360 + 360) % 360 - 180, latitude, zoom, endpoint: endpoint.value, heatMode: renderMode.value === "heat", heat: mapController.getHeat(), autoRun };
   };
   createShareDialog({ getState: shareState, resolveQuery: (signal) => {
     const areaName = queryMode === "simple" ? getSimpleArea() : "";
@@ -166,8 +174,8 @@ const initializeApp = (deps) => {
   $("heatReset").addEventListener("click", () => updateBookmark());
   const ui = createUI({ map, status, dataOutput, dataView, overlay, overlayLog, copyButton });
   const { showTab } = createLayout({ map, ol: deps.ol, storage, onTab: ui.tab });
-  map.on("pod:bboxerror", (event) => { ui.setStatus(`<strong>Zona de búsqueda no válida</strong><br>${esc(event.message)}`, "err"); showTab("status"); });
-  const groupNodes = (names, prefix = "") => Object.fromEntries(names.split(" ").map((name) => [name, $(prefix ? prefix + name[0].toUpperCase() + name.slice(1) : name)]));
+  const showStatus = (...args) => { ui.setStatus(...args); showTab("status"); };
+  map.on("pod:bboxerror", (event) => showStatus(`<strong>Zona de búsqueda no válida</strong><br>${esc(event.message)}`, "err"));
   const analysisElements = { ...groupNodes("key onlyKey countMode values valueTools valueSelectedColor valueOtherColor valueHideOthers summary", "analysis"), ...groupNodes("numericEnable numericKey numericErrors numericMin numericMax numericMinValue numericMaxValue regexEnable regexText regexInsensitive regexOnly regexColors"), reset: $("analysisReset") };
   let resultsList = null;
   const analysis = createAnalysis({ elements: analysisElements, getShapeReference: () => mapController.getShapeReference(), onPurge: ({ key, value, mode }) => purgeByTag(key, value, mode), onChange: (options) => { mapController.applyFilters(options); resultsList?.refresh(options); analysis.refreshShapeReference(options); } });
@@ -193,10 +201,7 @@ const initializeApp = (deps) => {
   const idsToPod = createIdsToPod({
     anchor: $("josmTools"),
     getIds: getExportIds,
-    getPosition: () => {
-      const [longitude, latitude] = deps.ol.proj.toLonLat(map.getView().getCenter());
-      return { longitude, latitude, zoom: map.getView().getZoom() };
-    },
+    getPosition,
     receive: (query, position) => {
       const option = [...endpoint.options].find((item) => item.dataset.engine === "overpass");
       if (!option) throw Error("No hay servidor Overpass disponible");
@@ -205,26 +210,17 @@ const initializeApp = (deps) => {
       setQueryMode("advanced");
       editor.setQuery(query);
       if (Number.isFinite(position?.longitude) && Number.isFinite(position?.latitude) && Number.isFinite(position?.zoom)) {
-        map.getView().setCenter(deps.ol.proj.fromLonLat([position.longitude, position.latitude]));
-        map.getView().setZoom(position.zoom);
+        setPosition(position);
         map.updateSize();
       }
       syncPreset();
-      ui.setStatus("<strong>Consulta IDsToPOD preparada</strong><br>Pulsa Ejecutar para iniciar la consulta.", "ok");
-      showTab("status");
+      showStatus("<strong>Consulta IDsToPOD preparada</strong><br>Pulsa Ejecutar para iniciar la consulta.", "ok");
     }
   });
-  const idsPanel = document.createElement("div");
-  idsPanel.id = "idsPanel";
-  idsPanel.className = "ids-panel";
-  idsPanel.hidden = true;
+  const idsPanel = Object.assign(document.createElement("div"), { id: "idsPanel", className: "ids-panel", hidden: true });
   idsPanel.setAttribute("role", "region");
   idsPanel.setAttribute("aria-label", "Acciones con IDs");
-  const idsToggle = document.createElement("button");
-  idsToggle.id = "idsToggle";
-  idsToggle.type = "button";
-  idsToggle.className = "action-button pod-ids-toggle";
-  idsToggle.title = "Acciones con IDs";
+  const idsToggle = Object.assign(document.createElement("button"), { id: "idsToggle", type: "button", className: "action-button pod-ids-toggle", title: "Acciones con IDs" });
   idsToggle.setAttribute("aria-controls", idsPanel.id);
   idsToggle.setAttribute("aria-expanded", "false");
   const idsArrow = document.createElement("span");
@@ -242,16 +238,13 @@ const initializeApp = (deps) => {
   idsPanel.append(idsTools, idsActions[1], idsActions[2]);
   const idsMenu = { panel: idsPanel, toggle: idsToggle };
   panels.push(idsMenu);
-  idsToggle.onclick = () => {
-    if (togglePanel(idsMenu)) idsActions.find((button) => !button.disabled)?.focus();
-    else idsToggle.focus();
-  };
+  idsToggle.onclick = () => toggleWithFocus(idsMenu, () => idsActions.find((button) => !button.disabled));
   idsPanel.addEventListener("click", (event) => {
-    if (idsActions.some((button) => button === event.target)) closePanel(idsMenu);
+    if (idsActions.includes(event.target)) setPanel(idsMenu);
   });
   const syncIdsToggle = () => {
     idsToggle.disabled = idsActions.every((button) => button.disabled);
-    if (idsToggle.disabled && !idsPanel.hidden) closePanel(idsMenu);
+    if (idsToggle.disabled && !idsPanel.hidden) setPanel(idsMenu);
   };
   const idsObserver = new MutationObserver(syncIdsToggle);
   idsActions.forEach((button) => idsObserver.observe(button, { attributes: true, attributeFilter: ["disabled"] }));
@@ -263,9 +256,7 @@ const initializeApp = (deps) => {
   let runSeq = 0;
   const overlayButton = $("ovX");
   const setOverlayButton = (cancel) => {
-    const label = cancel ? "Cancelar consulta" : "Cerrar";
-    overlayButton.title = label;
-    overlayButton.setAttribute("aria-label", label);
+    overlayButton.setAttribute("aria-label", overlayButton.title = cancel ? "Cancelar consulta" : "Cerrar");
   };
   const stop = (message = "Consulta cancelada") => {
     if (!busy) return;
@@ -278,58 +269,62 @@ const initializeApp = (deps) => {
     ui.overlayClose();
     setOverlayButton(false);
     cooldown.sync();
-    ui.setStatus(`<strong>Consulta cancelada</strong><br>${esc(message)}`, "err");
-    showTab("status");
+    showStatus(`<strong>Consulta cancelada</strong><br>${esc(message)}`, "err");
   };
   const elapsed = (start) => {
     const ms = performance.now() - start;
     return ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toLocaleString("es-ES", { maximumFractionDigits: 2 })} s`;
   };
+  const parseTimestamp = (timestamp) => typeof timestamp === "string" ? Date.parse(timestamp) : NaN;
   const dataAge = (timestamp) => {
-    if (typeof timestamp !== "string") return "";
-    const date = Date.parse(timestamp);
+    const date = parseTimestamp(timestamp);
     if (!Number.isFinite(date) || date > Date.now()) return "";
     const minutes = Math.floor((Date.now() - date) / 60000);
     if (minutes < 1) return "menos de 1 minuto";
-    if (minutes < 60) return `${minutes} ${minutes === 1 ? "minuto" : "minutos"}`;
+    if (minutes < 60) return `${minutes} minuto${minutes === 1 ? "" : "s"}`;
     const hours = Math.floor(minutes / 60);
-    if (hours < 24) return `${hours} ${hours === 1 ? "hora" : "horas"}` + (minutes % 60 ? ` y ${minutes % 60} min` : "");
+    const restMinutes = minutes % 60 ? ` y ${minutes % 60} min` : "";
+    if (hours < 24) return `${hours} hora${hours === 1 ? "" : "s"}${restMinutes}`;
     const days = Math.floor(hours / 24);
-    return `${days} ${days === 1 ? "día" : "días"}` + (hours % 24 ? ` y ${hours % 24} h` : "") + (minutes % 60 ? ` y ${minutes % 60} min` : "");
+    return `${days} día${days === 1 ? "" : "s"}` + (hours % 24 ? ` y ${hours % 24} h` : "") + restMinutes;
   };
+  const agePrefix = "Antigüedad de los datos OSM: ";
   let ageTimer;
   const refreshDataAge = () => {
     clearTimeout(ageTimer);
     const ageNode = status.querySelector(".pod-status-result > .pod-status-details:last-child");
-    if (!ageNode?.textContent.startsWith("Antigüedad de los datos OSM: ") || !currentResult) return;
+    if (!ageNode?.textContent.startsWith(agePrefix) || !currentResult) return;
     const timestamp = currentResult.timestamp;
-    const date = typeof timestamp === "string" ? Date.parse(timestamp) : NaN;
+    const date = parseTimestamp(timestamp);
     if (!Number.isFinite(date) || date > Date.now()) return;
-    const age = `Antigüedad de los datos OSM: ${dataAge(timestamp)}`;
+    const age = agePrefix + dataAge(timestamp);
     if (ageNode.textContent !== age) ageNode.textContent = age;
     ageTimer = setTimeout(refreshDataAge, 60000 - ((Date.now() - date) % 60000) + 35);
   };
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshDataAge(); });
   const textResult = (result, start, engine) => {
     const time = elapsed(start);
+    const format = result.format.toUpperCase();
     dataView.value = "raw";
-    ui.setStatus(`<strong>Respuesta textual recibida</strong><br>Formato: ${esc(result.format.toUpperCase())} · Tiempo: ${time}`, "ok", engine === "qlever");
+    ui.setStatus(`<strong>Respuesta textual recibida</strong><br>Formato: ${esc(format)} · Tiempo: ${time}`, "ok", engine === "qlever");
     ui.show();
     showTab("data");
-    ui.log(`Respuesta ${result.format.toUpperCase()} recibida\nSin representación en el mapa\nTiempo: ${time}`);
+    ui.log(`Respuesta ${format} recibida\nSin representación en el mapa\nTiempo: ${time}`);
     ui.overlayDone();
   };
   const statusForGeo = (result) => {
-    const formatter = new Intl.NumberFormat("es-ES");
+    const { format } = new Intl.NumberFormat("es-ES");
     const { postpass, time } = result;
     const featureCount = result.geo.features.length;
     const hasOSM = result.cnt.total && (!postpass || featureCount);
     const hasResults = hasOSM || (postpass && featureCount);
-    const title = hasOSM ? `${formatter.format(result.cnt.total)} elementos OSM` : hasResults ? `${formatter.format(featureCount)} resultados Postpass` : "Consulta válida sin resultados";
+    const resultLabel = hasOSM ? "elementos OSM" : "resultados Postpass";
+    const resultCount = hasOSM ? result.cnt.total : featureCount;
+    const title = hasResults ? `${format(resultCount)} ${resultLabel}` : "Consulta válida sin resultados";
     const counts = ["Nodos", "Vías", "Relaciones"].map((label, index) => [label, result.cnt[OSM_TYPES[index]]]);
     const age = dataAge(result.timestamp);
-    const summary = `<strong>${title}</strong><br>` + (hasOSM ? counts.map(([label, count]) => `${label}: ${formatter.format(count)}`).join(" · ") + "<br>" : "") + (!postpass && !hasOSM ? "Elementos OSM: 0 · " : "") + `GeoJSON: ${formatter.format(featureCount)}` + (!postpass && !hasOSM ? "<br>" : " · ") + `Tiempo: ${time}` + (age ? `<br>Antigüedad OSM: ${age}` : "");
-    const done = [hasResults ? "Mapa actualizado" : `Consulta${postpass ? " Postpass" : ""} completada correctamente`, hasOSM ? `${result.cnt.total} elementos OSM` : hasResults ? `${featureCount} resultados Postpass` : `Sin resultados${postpass ? "" : " OSM"}`, ...(hasOSM ? counts.map(([label, count]) => `${label}: ${count}`) : []), ...(!postpass || hasOSM ? [`GeoJSON: ${featureCount}`] : []), `Tiempo: ${time}`].join("\n");
+    const summary = `<strong>${title}</strong><br>` + (hasOSM ? counts.map(([label, count]) => `${label}: ${format(count)}`).join(" · ") + "<br>" : "") + (!postpass && !hasOSM ? "Elementos OSM: 0 · " : "") + `GeoJSON: ${format(featureCount)}` + (!postpass && !hasOSM ? "<br>" : " · ") + `Tiempo: ${time}` + (age ? `<br>Antigüedad OSM: ${age}` : "");
+    const done = [hasResults ? "Mapa actualizado" : `Consulta${postpass ? " Postpass" : ""} completada correctamente`, hasResults ? `${resultCount} ${resultLabel}` : `Sin resultados${postpass ? "" : " OSM"}`, ...(hasOSM ? counts.map(([label, count]) => `${label}: ${count}`) : []), ...(!postpass || hasOSM ? [`GeoJSON: ${featureCount}`] : []), `Tiempo: ${time}`].join("\n");
     return { summary, done };
   };
   const geoResult = (result, start) => {
@@ -408,8 +403,8 @@ const initializeApp = (deps) => {
     ui.overlayOpen("Preparando consulta…");
     try {
       const namedQuery = areaName ? await namedSimpleQuery(queryText, engine, areaName, active.signal, ui.log) : null;
-      const template = runMode === "simple" ? namedQuery ?? buildSimpleTemplate(queryText,engine) : null;
-      const sharedQuery = runMode === "simple" ? namedQuery ?? buildSimpleQuery(queryText,engine,searchBounds(),getPolygon(),isWorld()) : sharedAdvancedQuery(queryText,engine);
+      const template = runMode === "simple" ? namedQuery ?? buildSimpleTemplate(queryText, engine) : null;
+      const sharedQuery = runMode === "simple" ? namedQuery ?? simpleQuery(queryText, engine) : sharedAdvancedQuery(queryText, engine);
       const query = normalizeIdLists(runMode === "simple" ? sharedQuery : await preparer.prep(queryText, active.signal, engine), engine);
       if (runId !== runSeq) return;
       if (template !== null && editor.getQuery() !== template) editor.setQuery(template);
@@ -452,16 +447,12 @@ const initializeApp = (deps) => {
     } catch (error) {
       if (runId !== runSeq) return;
       ui.overlayClose();
-      if (error?.name === "AbortError") {
-        const message = error.message || "Consulta cancelada";
-        ui.setStatus(`<strong>Consulta cancelada</strong><br>${esc(message)}`, "err");
-        ui.log("ERROR: " + message);
-      } else {
-        const info = error?.overpass;
-        const message = error?.message || String(error);
-        ui.setStatus(info ? errorStatusHtml(info, message) : `<strong>Error</strong><br>${esc(message).replace(/\n/g, "<br>")}`, "err");
-        ui.log("ERROR: " + (info?.raw || message));
-      }
+      const cancelled = error?.name === "AbortError";
+      const message = error?.message || (cancelled ? "Consulta cancelada" : String(error));
+      const info = cancelled ? null : error?.overpass;
+      const html = cancelled ? `<strong>Consulta cancelada</strong><br>${esc(message)}` : info ? errorStatusHtml(info, message) : `<strong>Error</strong><br>${esc(message).replace(/\n/g, "<br>")}`;
+      ui.setStatus(html, "err");
+      ui.log("ERROR: " + (info?.raw || message));
       showTab("status");
     } finally {
       if (runId === runSeq) {
@@ -473,14 +464,17 @@ const initializeApp = (deps) => {
       }
     }
   };
+  const syncEngine = (engine) => {
+    if (engine === editor.getEngine()) return false;
+    editor.setMode(engine);
+    renderPresets();
+    return true;
+  };
   endpoint.onchange = () => {
     if (busy) stop("Consulta cancelada al cambiar de servidor");
     const next = getEngine();
-    if (next !== editor.getEngine()) {
-      editor.setMode(next);
-      renderPresets();
-      ui.setStatus(`Modo <strong>${MODE_LABELS[next]}</strong> listo para ejecutar.`);
-      showTab("status");
+    if (syncEngine(next)) {
+      showStatus(`Modo <strong>${MODE_LABELS[next]}</strong> listo para ejecutar.`);
     }
     cooldown.sync();
   };
@@ -496,7 +490,8 @@ const initializeApp = (deps) => {
     if (mapController.hasGeo()) mapController.render();
     updateBookmark();
   };
-  overlayButton.onclick = () => busy ? stop("Consulta cancelada por el usuario") : ui.overlayClose();
+  const dismissOverlay = () => busy ? stop("Consulta cancelada por el usuario") : ui.overlayClose();
+  overlayButton.onclick = dismissOverlay;
   dataView.onchange = ui.show;
   copyButton.onclick = ui.copy;
   runButton.onclick = run;
@@ -504,11 +499,10 @@ const initializeApp = (deps) => {
     if (!overlay.hidden && event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      if (busy) stop("Consulta cancelada por el usuario");
-      else ui.overlayClose();
+      dismissOverlay();
       return;
     }
-    if (((event.ctrlKey || event.metaKey) || $("simpleQueryRow").contains(event.target)) && event.key === "Enter" && !event.isComposing && !document.querySelector("dialog[open]")) {
+    if ((event.ctrlKey || event.metaKey || $("simpleQueryRow").contains(event.target)) && event.key === "Enter" && !event.isComposing && !document.querySelector("dialog[open]")) {
       event.preventDefault();
       event.stopPropagation();
       run();
@@ -523,10 +517,7 @@ const initializeApp = (deps) => {
       if (![...endpoint.options].some((option) => option.value === shared.endpoint)) throw Error("El servidor compartido no está disponible");
       endpoint.value = shared.endpoint;
       const engine = getEngine();
-      if (engine !== editor.getEngine()) {
-        editor.setMode(engine);
-        renderPresets();
-      }
+      syncEngine(engine);
       editor.setQuery(shared.query);
       simpleEditor.setQuery("");
       simpleArea.value = "";
@@ -535,18 +526,15 @@ const initializeApp = (deps) => {
       renderMode.value = shared.heatMode ? "heat" : "normal";
       mapController.heatUI();
       mapController.render();
-      map.getView().setCenter(deps.ol.proj.fromLonLat([shared.longitude, shared.latitude]));
-      map.getView().setZoom(shared.zoom);
+      setPosition(shared);
       mapController.bboxTool.clear();
       map.updateSize();
       josm.setEngine(engine);
       syncPreset();
-      ui.setStatus(`<strong>Consulta compartida restaurada</strong><br>${shared.autoRun ? "Ejecutando automáticamente…" : "Preparada para ejecutar"}`, "ok");
-      showTab("status");
+      showStatus(`<strong>Consulta compartida restaurada</strong><br>${shared.autoRun ? "Ejecutando automáticamente…" : "Preparada para ejecutar"}`, "ok");
       if (shared.autoRun) requestAnimationFrame(() => run());
     } catch (error) {
-      ui.setStatus(`<strong>Enlace compartido inválido</strong><br>${esc(error.message || String(error))}`, "err");
-      showTab("status");
+      showStatus(`<strong>Enlace compartido inválido</strong><br>${esc(error.message || String(error))}`, "err");
     }
   };
   void restoreShared();
