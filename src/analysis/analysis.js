@@ -22,12 +22,13 @@ export const numericValue = (value) => {
   const number = Number(text);
   return Number.isFinite(number) ? number : NaN;
 };
-const own = (value, key) => Boolean(key) && Object.prototype.hasOwnProperty.call(value, key);
+const own = (value, key) => Boolean(key) && Object.hasOwn(value, key);
 const tagValueParts = (value, mode = "value") => {
   const raw = textValue(value);
   return mode === "word" ? raw.normalize("NFC").match(/\p{L}[\p{L}\p{M}\p{N}]*/gu) || [] : mode === "semicolon" ? raw.split(";").map((item) => item.trim()).filter(Boolean) : [raw];
 };
 export const matchesTagValue = (tags, key, selectedValue, mode = "value") => own(tags, key) && tagValueParts(tags[key], mode).includes(selectedValue);
+const byCount = (a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "es");
 export const countTagValues = (collection, selected, mode = "value") => {
   const counts = new Map();
   for (const feature of collection?.features || []) {
@@ -35,7 +36,7 @@ export const countTagValues = (collection, selected, mode = "value") => {
     if (!own(tags, selected)) continue;
     for (const item of tagValueParts(tags[selected], mode)) counts.set(item, (counts.get(item) || 0) + 1);
   }
-  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "es"));
+  return [...counts].sort(byCount);
 };
 const analyzeCollection = (collection) => {
   const counts = new Map();
@@ -52,14 +53,13 @@ const analyzeCollection = (collection) => {
       }
     }
   }
-  const keys = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "es"));
+  const keys = [...counts].sort(byCount);
   const numericKeys = [...numeric].sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0], "es")).map(([key, stat]) => [key, stat.min, stat.max, stat.count]);
   return { keys, numericKeys };
 };
 const splitRegexPatterns = (raw) => String(raw).split(/\r\n?|\n/).map((value) => value.trim()).filter(Boolean);
 export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference }) => {
-  const { key, onlyKey, countMode, values, valueTools, valueSelectedColor, valueOtherColor, valueHideOthers, summary, numericEnable, numericKey, numericErrors, numericMin, numericMax, numericMinValue, numericMaxValue, regexEnable, regexText: regexInput, regexInsensitive, regexOnly, regexColors, reset } = elements;
-  const regexText = regexInput;
+  const { key, onlyKey, countMode, values, valueTools, valueSelectedColor, valueOtherColor, valueHideOthers, summary, numericEnable, numericKey, numericErrors, numericMin, numericMax, numericMinValue, numericMaxValue, regexEnable, regexText, regexInsensitive, regexOnly, regexColors, reset } = elements;
   createKeyPurge({ select: key, onPurge: (name) => onPurge?.({ key: name }) });
   const compactLabel = (input, value) => {
     const label = input.closest("label");
@@ -82,24 +82,20 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
   compactLabel(regexInsensitive, "Ignorar mayús.");
   compactLabel(regexOnly, "Solo coincid.");
   compactLabel(numericErrors, "Mostrar fuera");
-  const regexHead = document.createElement("div");
-  regexHead.className = "pod-regex-head";
-  regexHead.innerHTML = "<span>Expresión regular</span><span>Color</span>";
-  regexColors.before(regexHead);
-  const regexAdd = document.createElement("button");
-  regexAdd.type = "button";
-  regexAdd.className = "pod-regex-add";
-  regexAdd.textContent = "+ Añadir regex";
-  regexColors.after(regexAdd);
-  const regexAction = document.createElement("button");
-  regexAction.type = "button";
-  regexAction.className = "pod-regex-add";
-  regexAction.hidden = true;
-  const regexStatus = document.createElement("div");
-  regexStatus.className = "pod-regex-count";
+  const regexElement = (tag, name, props = {}, label) => {
+    const node = Object.assign(document.createElement(tag), { className: `pod-regex-${name}`, ...props });
+    if (label) node.setAttribute("aria-label", label);
+    return node;
+  };
+  regexColors.before(regexElement("div", "head", { innerHTML: "<span>Expresión regular</span><span>Color</span>" }));
+  const regexAdd = regexElement("button", "add", { type: "button", textContent: "+ Añadir regex" });
+  const regexAction = regexElement("button", "add", { type: "button", hidden: true });
+  const regexStatus = regexElement("div", "count", { hidden: true });
   regexStatus.setAttribute("role", "status");
-  regexStatus.hidden = true;
-  regexAdd.after(regexAction, regexStatus);
+  regexColors.after(regexAdd, regexAction, regexStatus);
+  const regexField = (row) => row.querySelector(".pod-regex-input");
+  const regexColor = (row) => row.querySelector("input[type=color]");
+  const usedColors = () => new Set([...regexColors.querySelectorAll("input[type=color]")].map((item) => item.value));
   const valuesLabel = values.previousElementSibling;
   valuesLabel.textContent = "Valores únicos";
   valuesLabel.classList.add("analysis-box");
@@ -124,12 +120,13 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
   } });
   const renderValues = () => {
     const counts = countTagValues(collection, key.value, countMode.value);
+    const words = countMode.value === "word";
     if (selectedValue !== null && !counts.some(([value]) => value === selectedValue)) selectedValue = null;
-    valuesLabel.textContent = countMode.value === "word" ? "Palabras únicas" : "Valores únicos";
-    virtualValues.setData(counts, selectedValue, countMode.value === "word" ? "Sin palabras." : "Sin valores.");
+    valuesLabel.textContent = words ? "Palabras únicas" : "Valores únicos";
+    virtualValues.setData(counts, selectedValue, words ? "Sin palabras." : "Sin valores.");
     valueCopier.setRows(counts);
     valueTools.hidden = selectedValue === null;
-    summary.textContent = `${collection.features.length.toLocaleString("es-ES")} entidades · ${info.keys.length.toLocaleString("es-ES")} keys · ${counts.length.toLocaleString("es-ES")} ${countMode.value === "word" ? "palabras" : "valores"}`;
+    summary.textContent = `${collection.features.length.toLocaleString("es-ES")} entidades · ${info.keys.length.toLocaleString("es-ES")} keys · ${counts.length.toLocaleString("es-ES")} ${words ? "palabras" : "valores"}`;
   };
   let regexCache = null;
   const invalidateRegex = () => {
@@ -140,7 +137,7 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
   const renderRegexCounts = () => {
     const seen = new Set();
     for (const row of regexColors.children) {
-      const input = row.querySelector(".pod-regex-input");
+      const input = regexField(row);
       const label = row.querySelector(".pod-regex-count");
       const source = input.value.trim();
       const index = regexCache?.sources.indexOf(source) ?? -1;
@@ -154,9 +151,8 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
     }
     const pending = regexCache?.status === "pending";
     const failed = regexCache?.status === "failed";
-    regexAction.hidden = !pending && !failed;
+    regexAction.hidden = regexStatus.hidden = !pending && !failed;
     regexAction.textContent = pending ? "Cancelar Regex" : "Reintentar Regex";
-    regexStatus.hidden = !pending && !failed;
     regexStatus.classList.toggle("is-error", failed);
     regexStatus.textContent = pending ? "Calculando Regex…" : failed ? `${regexCache.error} · filtro inactivo` : "";
   };
@@ -175,21 +171,20 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
     const controller = new AbortController();
     job.controller = controller;
     let lastProgress = 0;
+    const finish = (result) => {
+      if (regexCache !== job) return;
+      Object.assign(job, result, { controller: null });
+      renderRegexCounts();
+      if (regexEnable.checked) emit();
+    };
     runRegex({ sources, insensitive, length: data.features.length, readValue: (i) => textValue(featureTags(data.features[i])[name]), signal: controller.signal, onProgress: (position, total) => {
       if (regexCache !== job || performance.now() - lastProgress < 200) return;
       lastProgress = performance.now();
       regexStatus.textContent = `Calculando Regex… ${position.toLocaleString("es-ES")} / ${total.toLocaleString("es-ES")}`;
-    } }).then((result) => {
-      if (regexCache !== job) return;
-      Object.assign(job, result, { status: "ready", controller: null });
-      renderRegexCounts();
-      if (regexEnable.checked) emit();
-    }, (error) => {
-      if (regexCache !== job) return;
-      Object.assign(job, { status: "failed", controller: null, error: error?.name === "AbortError" ? "Regex cancelada" : error?.message || String(error) });
-      renderRegexCounts();
-      if (regexEnable.checked) emit();
-    });
+    } }).then(
+      (result) => finish({ ...result, status: "ready" }),
+      (error) => { if (regexCache === job) finish({ status: "failed", error: error?.name === "AbortError" ? "Regex cancelada" : error?.message || String(error) }); }
+    );
   };
   regexAction.onclick = () => {
     if (regexCache?.status === "pending") regexCache.controller?.abort();
@@ -199,36 +194,21 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
     const next = Object.create(null);
     const sources = [];
     for (const row of regexColors.children) {
-      const source = row.querySelector(".pod-regex-input").value.trim();
+      const source = regexField(row).value.trim();
       if (!source) continue;
       sources.push(source);
-      if (!Object.hasOwn(next, source)) next[source] = row.querySelector("input[type=color]").value;
+      if (!Object.hasOwn(next, source)) next[source] = regexColor(row).value;
     }
     colors = next;
     regexText.value = sources.join("\n");
   };
   const addRegexRule = (source = "", used = new Set(Object.values(colors)), before = null) => {
-    const row = document.createElement("div");
-    row.className = "pod-regex-rule";
-    const main = document.createElement("div");
-    main.className = "pod-regex-main";
-    const input = document.createElement("input");
-    input.type = "text";
-    input.className = "pod-regex-input";
-    input.value = source;
-    input.placeholder = "^Carrer.*";
-    input.spellcheck = false;
-    input.setAttribute("aria-label", "Expresión regular");
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "pod-regex-delete";
-    remove.textContent = "×";
-    remove.setAttribute("aria-label", "Eliminar expresión regular");
-    const count = document.createElement("span");
-    count.className = "pod-regex-count";
-    main.append(input, remove, count);
-    const picker = document.createElement("label");
-    picker.className = "pod-regex-picker";
+    const row = regexElement("div", "rule");
+    const main = regexElement("div", "main");
+    const input = regexElement("input", "input", { type: "text", value: source, placeholder: "^Carrer.*", spellcheck: false }, "Expresión regular");
+    const remove = regexElement("button", "delete", { type: "button", textContent: "×" }, "Eliminar expresión regular");
+    main.append(input, remove, regexElement("span", "count"));
+    const picker = regexElement("label", "picker");
     const color = document.createElement("input");
     color.type = "color";
     color.value = colorFor(source, used);
@@ -247,10 +227,7 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
       const end = input.selectionEnd ?? start;
       input.value = input.value.slice(0, start) + lines[0] + input.value.slice(end);
       const sibling = row.nextElementSibling;
-      for (const line of lines.slice(1)) {
-        const used = new Set([...regexColors.querySelectorAll("input[type=color]")].map((item) => item.value));
-        addRegexRule(line, used, sibling);
-      }
+      for (const line of lines.slice(1)) addRegexRule(line, usedColors(), sibling);
       syncRegexRules();
       updateRegexCounts();
       emit();
@@ -258,7 +235,7 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
     input.onkeydown = (event) => {
       if (event.key !== "Enter" || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       event.preventDefault();
-      const added = addRegexRule("", new Set([...regexColors.querySelectorAll("input[type=color]")].map((item) => item.value)), row.nextElementSibling);
+      const added = addRegexRule("", usedColors(), row.nextElementSibling);
       updateRegexCounts();
       added.focus();
     };
@@ -273,7 +250,7 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
     };
     color.oninput = () => {
       const source = input.value.trim();
-      for (const other of regexColors.children) if (other !== row && other.querySelector(".pod-regex-input").value.trim() === source) other.querySelector("input[type=color]").value = color.value;
+      for (const other of regexColors.children) if (other !== row && regexField(other).value.trim() === source) regexColor(other).value = color.value;
       syncRegexRules();
       emit();
     };
@@ -286,7 +263,12 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
     for (const source of sources.length ? sources : [""]) addRegexRule(source, used);
     updateRegexCounts();
   };
-  const histogram = createNumericHistogram({ anchor: numericKey, minInput: numericMin, maxInput: numericMax, getCollection: () => collection, getValue: (feature, name) => numericValue(featureTags(feature)[name]), onRange: () => { numericMinValue.value = numericMin.value; numericMaxValue.value = numericMax.value; emitFrame(); } });
+  const syncNumericOutputs = () => {
+    numericMinValue.value = numericMin.value;
+    numericMaxValue.value = numericMax.value;
+  };
+  const numericSource = { getCollection: () => collection, getValue: (feature, name) => numericValue(featureTags(feature)[name]) };
+  const histogram = createNumericHistogram({ anchor: numericKey, minInput: numericMin, maxInput: numericMax, ...numericSource, onRange: () => { syncNumericOutputs(); emitFrame(); } });
   const numericRange = (range) => {
     const item = info.numericKeys.find(([name]) => name === numericKey.value);
     const min = item?.[1] ?? 0;
@@ -307,14 +289,13 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
     const clamp = (value, fallback) => Number.isFinite(Number(value)) ? Math.max(min, Math.min(max, Number(value))) : fallback;
     numericMin.value = String(range ? clamp(range[0], min) : min);
     numericMax.value = String(range ? clamp(range[1], max) : max);
-    numericMinValue.value = numericMin.value;
-    numericMaxValue.value = numericMax.value;
+    syncNumericOutputs();
   };
-  const outliers = createOutlierAnalysis({ anchor: numericKey, numericEnable, getCollection: () => collection, getValue: (feature, name) => numericValue(featureTags(feature)[name]), onChange: () => onChange?.(options()) });
-  const geometry = createGeometryAnalysis({ anchor: numericKey, onChange: () => onChange?.(options()), getShapeReference });
-  const spatial = createSpatialIsolation({ anchor: document.querySelector(".pod-geometry"), onChange: () => onChange?.(options()) });
-  const options = () => ({ ...geometry.options(), ...spatial.options(), ...outliers.options(), selectedKey: key.value, onlySelectedKey: onlyKey.checked, selectedValue, countMode: countMode.value, selectedValueColor: valueSelectedColor.value, otherValueColor: valueOtherColor.value, hideOtherValues: valueHideOthers.checked, regexEnabled: regexEnable.checked && regexCache?.status === "ready", regexMatches: regexCache?.matches, regexSources: regexCache?.sources, regexText: regexText.value, regexInsensitive: regexInsensitive.checked, regexOnly: regexOnly.checked, regexColors: colors, numericEnabled: numericEnable.checked, numericKey: numericKey.value, numericMin: numericMin.value, numericMax: numericMax.value, numericShowErrors: numericErrors.checked });
   const emit = () => onChange?.(options());
+  const outliers = createOutlierAnalysis({ anchor: numericKey, numericEnable, ...numericSource, onChange: emit });
+  const geometry = createGeometryAnalysis({ anchor: numericKey, onChange: emit, getShapeReference });
+  const spatial = createSpatialIsolation({ anchor: document.querySelector(".pod-geometry"), onChange: emit });
+  const options = () => ({ ...geometry.options(), ...spatial.options(), ...outliers.options(), selectedKey: key.value, onlySelectedKey: onlyKey.checked, selectedValue, countMode: countMode.value, selectedValueColor: valueSelectedColor.value, otherValueColor: valueOtherColor.value, hideOtherValues: valueHideOthers.checked, regexEnabled: regexEnable.checked && regexCache?.status === "ready", regexMatches: regexCache?.matches, regexSources: regexCache?.sources, regexText: regexText.value, regexInsensitive: regexInsensitive.checked, regexOnly: regexOnly.checked, regexColors: colors, numericEnabled: numericEnable.checked, numericKey: numericKey.value, numericMin: numericMin.value, numericMax: numericMax.value, numericShowErrors: numericErrors.checked });
   const emitFrame = () => {
     cancelAnimationFrame(frame);
     frame = requestAnimationFrame(emit);
@@ -344,17 +325,11 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
   };
   const resetControls = () => {
     clearTimeout(timer);
-    onlyKey.checked = false;
+    for (const input of [onlyKey, valueHideOthers, numericEnable, numericErrors, regexEnable, regexInsensitive, regexOnly]) input.checked = false;
     selectedValue = null;
     valueSelectedColor.value = "#4abde1";
     valueOtherColor.value = "#708b7a";
-    valueHideOthers.checked = false;
     countMode.value = "value";
-    numericEnable.checked = false;
-    numericErrors.checked = false;
-    regexEnable.checked = false;
-    regexInsensitive.checked = false;
-    regexOnly.checked = false;
     regexText.value = "";
     colors = Object.create(null);
     numericRange();
@@ -384,20 +359,14 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
   };
   numericKey.onchange = numericChanged;
   numericErrors.onchange = emit;
-  numericMin.oninput = () => {
-    if (+numericMin.value > +numericMax.value) numericMax.value = numericMin.value;
-    numericMinValue.value = numericMin.value;
-    numericMaxValue.value = numericMax.value;
+  const sliderInput = (input, other) => {
+    if (+numericMin.value > +numericMax.value) other.value = input.value;
+    syncNumericOutputs();
     histogram.redraw();
     emitFrame();
   };
-  numericMax.oninput = () => {
-    if (+numericMax.value < +numericMin.value) numericMin.value = numericMax.value;
-    numericMinValue.value = numericMin.value;
-    numericMaxValue.value = numericMax.value;
-    histogram.redraw();
-    emitFrame();
-  };
+  numericMin.oninput = () => sliderInput(numericMin, numericMax);
+  numericMax.oninput = () => sliderInput(numericMax, numericMin);
   regexEnable.onchange = () => {
     if (regexEnable.checked && regexCache?.status === "failed") invalidateRegex();
     if (regexEnable.checked && selectedValue !== null) {
@@ -413,37 +382,34 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
   };
   regexOnly.onchange = emit;
   regexAdd.onclick = () => {
-    const used = new Set([...regexColors.querySelectorAll("input[type=color]")].map((item) => item.value));
-    addRegexRule("", used).focus();
+    addRegexRule("", usedColors()).focus();
     updateRegexCounts();
   };
   reset.onclick = resetControls;
-  const setData = (next, { silent = false, preserveFilters = false } = {}) => {
+  const cancelPending = () => {
     clearTimeout(timer);
     cancelAnimationFrame(frame);
+  };
+  const populateKeys = (select, items) => {
+    const previous = select.value;
+    select.replaceChildren(...items.map(([name, ...stats]) => {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = `${name} (${stats.at(-1)})`;
+      return option;
+    }));
+    if (items.some(([name]) => name === previous)) select.value = previous;
+    return Boolean(previous && select.value === previous);
+  };
+  const setData = (next, { silent = false, preserveFilters = false } = {}) => {
+    cancelPending();
     const previousValue = selectedValue;
     const previousRange = [numericMin.value, numericMax.value];
     collection = next?.type === "FeatureCollection" && Array.isArray(next.features) ? next : { type: "FeatureCollection", features: [] };
     invalidateRegex();
     info = analyzeCollection(collection);
-    const oldKey = key.value;
-    key.replaceChildren(...info.keys.map(([name, count]) => {
-      const option = document.createElement("option");
-      option.value = name;
-      option.textContent = `${name} (${count})`;
-      return option;
-    }));
-    if (info.keys.some(([name]) => name === oldKey)) key.value = oldKey;
-    const oldNumeric = numericKey.value;
-    numericKey.replaceChildren(...info.numericKeys.map(([name, , , count]) => {
-      const option = document.createElement("option");
-      option.value = name;
-      option.textContent = `${name} (${count})`;
-      return option;
-    }));
-    if (info.numericKeys.some(([name]) => name === oldNumeric)) numericKey.value = oldNumeric;
-    const sameKey = Boolean(oldKey && key.value === oldKey);
-    const sameNumericKey = Boolean(oldNumeric && numericKey.value === oldNumeric);
+    const sameKey = populateKeys(key, info.keys);
+    const sameNumericKey = populateKeys(numericKey, info.numericKeys);
     if (preserveFilters && !sameKey) {
       onlyKey.checked = false;
       regexEnable.checked = false;
@@ -461,16 +427,12 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
     if (!silent) emit();
   };
   const clear = () => {
-    clearTimeout(timer);
-    cancelAnimationFrame(frame);
+    cancelPending();
     collection = { type: "FeatureCollection", features: [] };
     info = { keys: [], numericKeys: [] };
     invalidateRegex();
     selectedValue = null;
-    onlyKey.checked = false;
-    valueHideOthers.checked = false;
-    numericErrors.checked = false;
-    regexOnly.checked = false;
+    for (const input of [onlyKey, valueHideOthers, numericErrors, regexOnly]) input.checked = false;
     valueTools.hidden = true;
     key.replaceChildren();
     numericKey.replaceChildren();
@@ -478,10 +440,8 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
     valueCopier.setRows([]);
     summary.textContent = "Ejecuta una consulta para analizar sus tags.";
     renderRegex();
-    numericEnable.checked = false;
-    regexEnable.checked = false;
-    numericMin.disabled = true;
-    numericMax.disabled = true;
+    numericEnable.checked = regexEnable.checked = false;
+    numericMin.disabled = numericMax.disabled = true;
     histogram.clear();
     outliers.reset();
     geometry.setData(null);
