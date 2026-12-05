@@ -1,35 +1,21 @@
 import { PUBLIC_SERVERS, DEFAULT_ENDPOINT } from "../core/servers.js";
 import { DEFAULT_HEAT, loadStylesheet } from "../core/utils.js";
+import { put, get } from "./arithmetic.js";
 import { decodeIdLists } from "./ids-codec.js";
 import { normalizeIdLists } from "../query/id-lists.js";
 import { MAX_SHARE_CHARS, checkShareSize, transformLimited } from "./share-limits.js";
-const createNode = (tag, properties) => Object.assign(document.createElement(tag), properties);
 const PALETTES = ["default", "warm", "cool", "fire"];
 const HEAT_FIELDS = [["intensity", 20], ["radius", 20], ["opacity", 100], ["weight", 10]];
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
-const writeVar = (data, number) => {
-  let value = number;
-  while (value >= 128) {
-    data.push(value % 128 + 128);
-    value = Math.floor(value / 128);
-  }
-  data.push(value);
-};
 const readVar = (bytes, pos) => {
-  let value = 0;
-  for (let i = 0; i < 6; i++) {
-    if (pos.index >= bytes.length) throw Error("Enlace incompleto");
-    const byte = bytes[pos.index++];
-    value += (byte & 127) * 2 ** (i * 7);
-    if (byte < 128) {
-      if (!Number.isSafeInteger(value)) throw Error("Número inválido en el enlace");
-      return value;
-    }
+  try {
+    return get(bytes, pos, 6);
+  } catch (error) {
+    throw Error(error.message === "Datos incompletos" ? "Enlace incompleto" : "Número inválido en el enlace");
   }
-  throw Error("Número inválido en el enlace");
 };
-const writeSigned = (data, number) => writeVar(data, number < 0 ? -number * 2 - 1 : number * 2);
+const writeSigned = (data, number) => put(data, number < 0 ? -number * 2 - 1 : number * 2);
 const readSigned = (bytes, pos) => {
   const number = readVar(bytes, pos);
   return number % 2 ? -(number + 1) / 2 : number / 2;
@@ -55,30 +41,31 @@ const encodeData = (state) => {
   const zoom = Math.round(Number(state.zoom) * 1000);
   if (!Number.isInteger(lon) || Math.abs(lon) > 180000000 || !Number.isInteger(lat) || Math.abs(lat) > 90000000 || !Number.isInteger(zoom) || zoom < 0 || zoom > 19000) throw Error("Centro o zoom del mapa no válido");
   if (typeof state.query !== "string" || !state.query.trim()) throw Error("Escribe una consulta antes de compartir");
-  const server = PUBLIC_SERVERS.find((item) => item.url === state.endpoint);
+  const server = PUBLIC_SERVERS.find(item => item.url === state.endpoint);
   const endpoint = server?.url ?? DEFAULT_ENDPOINT;
-  const endpointIndex = server?.shareId;
   let mask = 0;
-  const heatValues = HEAT_FIELDS.map(([key, scale], index) => {
+  const heatValues = [];
+  HEAT_FIELDS.forEach(([key, scale], index) => {
     const value = Math.round(Number(heat[key]) * scale);
     if (!Number.isInteger(value) || value < 0 || value > 255) throw Error("Configuración de calor no válida");
-    if (value !== Math.round(DEFAULT_HEAT[key] * scale)) mask |= 1 << index;
-    return value;
+    if (value !== Math.round(DEFAULT_HEAT[key] * scale)) {
+      mask |= 1 << index;
+      heatValues.push(value);
+    }
   });
   const paletteIndex = PALETTES.indexOf(heat.palette);
   if (paletteIndex < 0) throw Error("Paleta de calor no válida");
-  if (paletteIndex) mask |= 16;
+  if (paletteIndex) {
+    mask |= 16;
+    heatValues.push(paletteIndex);
+  }
   const flags = (state.autoRun === false ? 1 : 0) | (state.heatMode ? 2 : 0) | (endpoint !== DEFAULT_ENDPOINT ? 4 : 0) | (mask ? 8 : 0);
   const bytes = [flags];
   writeSigned(bytes, lon);
   writeSigned(bytes, lat);
-  writeVar(bytes, zoom);
-  if (flags & 4) bytes.push(endpointIndex);
-  if (flags & 8) {
-    bytes.push(mask);
-    for (let i = 0; i < heatValues.length; i++) if (mask & (1 << i)) bytes.push(heatValues[i]);
-    if (mask & 16) bytes.push(paletteIndex);
-  }
+  put(bytes, zoom);
+  if (flags & 4) bytes.push(server.shareId);
+  if (mask) bytes.push(mask, ...heatValues);
   checkShareSize(bytes.length + state.query.length);
   const queryBytes = encoder.encode(state.query);
   checkShareSize(bytes.length + queryBytes.length);
@@ -90,21 +77,21 @@ const encodeData = (state) => {
 const decodeData = (bytes) => {
   checkShareSize(bytes.length);
   if (!bytes.length) throw Error("Enlace compartido vacío");
-  const pos = { index: 0 };
-  const flags = bytes[pos.index++];
+  const pos = { i: 0 };
+  const readByte = () => {
+    if (pos.i >= bytes.length) throw Error("Enlace incompleto");
+    return bytes[pos.i++];
+  };
+  const flags = readByte();
   if (flags & 240) throw Error("Formato de enlace inválido");
   const longitude = readSigned(bytes, pos) / 1e6;
   const latitude = readSigned(bytes, pos) / 1e6;
   const zoom = readVar(bytes, pos) / 1000;
   if (Math.abs(longitude) > 180 || Math.abs(latitude) > 90 || zoom > 19) throw Error("Posición del mapa no válida");
-  const readByte = () => {
-    if (pos.index >= bytes.length) throw Error("Enlace incompleto");
-    return bytes[pos.index++];
-  };
   let endpoint = DEFAULT_ENDPOINT;
   if (flags & 4) {
     const index = readByte();
-    const server = PUBLIC_SERVERS.find((item) => item.shareId === index);
+    const server = PUBLIC_SERVERS.find(item => item.shareId === index);
     if (!server || server.url === DEFAULT_ENDPOINT) throw Error("Servidor compartido no válido");
     endpoint = server.url;
   }
@@ -112,72 +99,81 @@ const decodeData = (bytes) => {
   if (flags & 8) {
     const mask = readByte();
     if (mask & 224) throw Error("Configuración de calor no válida");
-    for (let i = 0; i < HEAT_FIELDS.length; i++) if (mask & (1 << i)) {
-      const [key, scale] = HEAT_FIELDS[i];
-      heat[key] = readByte() / scale;
-    }
+    HEAT_FIELDS.forEach(([key, scale], index) => {
+      if (mask & (1 << index)) heat[key] = readByte() / scale;
+    });
     if (mask & 16) {
       heat.palette = PALETTES[readByte()];
       if (!heat.palette) throw Error("Paleta de calor no válida");
     }
   }
-  const query = decoder.decode(bytes.subarray(pos.index));
+  const query = decoder.decode(bytes.subarray(pos.i));
   if (!query.trim()) throw Error("El enlace no contiene una consulta");
   return { query, longitude, latitude, zoom, endpoint, heatMode: Boolean(flags & 2), heat, autoRun: !(flags & 1) };
 };
 const shareEngine = state => PUBLIC_SERVERS.find(server => server.url === state.endpoint)?.engine ?? "overpass";
+const prepareData = (state, engine = shareEngine(state)) => {
+  const query = normalizeIdLists(state.query, engine);
+  return { query, data: encodeData({ ...state, query }) };
+};
+const candidate = (name, prefix, bytes) => ({ name, encoded: prefix + toBase64(bytes), compressedBytes: bytes.length });
 export const encodeShareDetailed = async (state) => {
-  const bytes = encodeData({ ...state, query: normalizeIdLists(state.query, shareEngine(state)) });
-  let encoded = `a${toBase64(bytes)}`;
-  const candidates = [{ name: "Directo", encoded, compressedBytes: bytes.length }];
-  let compressionStatus = "unavailable";
+  const { data } = prepareData(state);
+  const direct = candidate("Directo", "a", data);
+  const candidates = [direct];
+  let encoded = direct.encoded, compressionStatus = "unavailable";
   const directChars = encoded.length;
   if (typeof CompressionStream === "function" && typeof DecompressionStream === "function") {
     try {
-      const compressed = await transformLimited(bytes, new CompressionStream("deflate-raw"));
-      const candidate = `b${toBase64(compressed)}`;
-      candidates.push({ name: "DEFLATE", encoded: candidate, compressedBytes: compressed.length });
+      const compressed = candidate("DEFLATE", "b", await transformLimited(data, new CompressionStream("deflate-raw")));
+      candidates.push(compressed);
       compressionStatus = "compared";
-      if (candidate.length < directChars) encoded = candidate;
+      if (compressed.encoded.length < directChars) encoded = compressed.encoded;
     } catch {
       compressionStatus = "failed";
     }
   }
-  return { encoded, info: { rawBytes: bytes.length, directChars, compressionStatus, candidates } };
+  return { encoded, info: { rawBytes: data.length, directChars, compressionStatus, candidates } };
 };
-export const encodeShare = async (state) => (await encodeShareDetailed(state)).encoded;
+export const encodeShare = async state => (await encodeShareDetailed(state)).encoded;
 export const encodeShareContext = (state, signal) => new Promise((resolve, reject) => {
   if (signal?.aborted) return reject(new DOMException("Compresión cancelada", "AbortError"));
   if (typeof Worker !== "function") return reject(Error("Este navegador no permite ejecutar compresores en segundo plano"));
-  const engine = shareEngine(state), query = normalizeIdLists(state.query, engine);
-  const data = encodeData({ ...state, query });
+  const engine = shareEngine(state), { data, query } = prepareData(state, engine);
   const worker = new Worker(new URL("./share-worker.js", import.meta.url), { type: "module" });
   let finished = false;
-  let timeout;
-  const cleanup = () => {
-    clearTimeout(timeout);
-    signal?.removeEventListener("abort", cancel);
-    worker.terminate();
-  };
   const finish = (error, candidates) => {
     if (finished) return;
     finished = true;
-    cleanup();
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", cancel);
+    worker.terminate();
     if (error) reject(error);
     else resolve(candidates);
   };
   const cancel = () => finish(new DOMException("Compresión cancelada", "AbortError"));
-  worker.onerror = (event) => { event.preventDefault(); finish(Error("No se pudo cargar el compresor")); };
+  const timeout = setTimeout(() => finish(Error("Se ha superado el límite de 120 segundos")), 120000);
+  worker.onerror = event => {
+    event.preventDefault();
+    finish(Error("No se pudo cargar el compresor"));
+  };
   worker.onmessage = ({ data: response }) => {
     if (response?.error) return finish(Error(response.error));
     const bytes = response?.bytes;
     if (!(bytes instanceof Uint8Array) || !bytes.length) return finish(Error("Respuesta inválida del compresor"));
     if (![4, 5, 6].includes(bytes[0])) return finish(Error(`Formato del compresor incompatible (${bytes[0]}). Recarga la página`));
-    try { finish(null, [{ name: "POD-Context", encoded: `p${toBase64(bytes)}`, compressedBytes: bytes.length }]); } catch (error) { finish(error); }
+    try {
+      finish(null, [candidate("POD-Context", "p", bytes)]);
+    } catch (error) {
+      finish(error);
+    }
   };
   signal?.addEventListener("abort", cancel, { once: true });
-  timeout = setTimeout(() => finish(Error("Se ha superado el límite de 120 segundos")), 120000);
-  worker.postMessage({ data, query, engine }, [data.buffer]);
+  try {
+    worker.postMessage({ data, query, engine }, [data.buffer]);
+  } catch (error) {
+    finish(error);
+  }
 });
 export const decodeShare = async (value) => {
   if (typeof value !== "string") throw Error("Formato de enlace compartido desconocido");
@@ -191,12 +187,12 @@ export const decodeShare = async (value) => {
   } else if (match[1] === "p") {
     const kind = bytes[0];
     if (![4, 5, 6].includes(kind)) throw Error("Formato POD-Context desconocido");
-    if (kind === 5 || kind === 6) {
+    if (kind !== 4) {
       const { decodeText } = await import("./context-text.js");
       bytes = await decodeText(bytes, kind);
       checkShareSize(bytes.length);
     }
-    if (kind === 4 || kind === 6) {
+    if (kind !== 5) {
       const { decodeContextIds } = await import("./context-ids.js");
       bytes = decodeIdLists(decodeContextIds(bytes));
     }
@@ -204,52 +200,56 @@ export const decodeShare = async (value) => {
   return decodeData(bytes);
 };
 export const sharedFragment = () => location.hash.startsWith("#s=") ? location.hash.slice(3) : null;
+const contextName = "POD-Context";
+const methodNames = ["Directo", "DEFLATE", contextName];
+const numbers = new Intl.NumberFormat("es-ES");
+const decimals = new Intl.NumberFormat("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const node = (tag, properties = {}) => Object.assign(document.createElement(tag), properties);
+const comparisonNode = (tag, suffix, textContent, properties = {}) => node(tag, { className: `share-comparison${suffix ? `-${suffix}` : ""}`, ...(textContent === undefined ? {} : { textContent }), ...properties });
+const setAttributes = (element, attributes) => {
+  for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value);
+  return element;
+};
+const methodParts = (item, name, text, width) => {
+  const value = comparisonNode("strong", "value", text);
+  const track = comparisonNode("div", "track");
+  const bar = comparisonNode("div", "bar");
+  if (width === undefined) track.setAttribute("role", "presentation");
+  else bar.style.width = `${width}%`;
+  track.append(bar);
+  const delta = comparisonNode("small", "delta");
+  item.append(value, track, comparisonNode("span", "name", name), delta);
+  return { value, delta };
+};
 export const createShareComparison = (onSelect) => {
   const result = document.getElementById("shareMaxResult");
   if (!document.getElementById("shareDialog") || !result) throw Error("No se pudo iniciar la comparativa de compresión");
   loadStylesheet(new URL("./share-choice.css", import.meta.url).href);
-  const section = createNode("section", { className: "share-comparison" });
-  section.setAttribute("aria-labelledby", "shareComparisonTitle");
-  const header = createNode("div", { className: "share-comparison-head" });
-  const title = createNode("h3", { id: "shareComparisonTitle", className: "share-comparison-title", textContent: "Comparativa de compresión" });
-  const status = createNode("span", { className: "share-comparison-status" });
-  status.setAttribute("role", "status");
+  const section = setAttributes(comparisonNode("section", ""), { "aria-labelledby": "shareComparisonTitle" });
+  const header = comparisonNode("div", "head");
+  const title = comparisonNode("h3", "title", "Comparativa de compresión", { id: "shareComparisonTitle" });
+  const status = setAttributes(comparisonNode("span", "status"), { role: "status" });
   header.append(title, status);
-  const help = createNode("p", { className: "share-comparison-help", textContent: "Selecciona un método · Ordenados del enlace más corto al más largo" });
-  const bars = createNode("div", { className: "share-comparison-bars" });
-  bars.setAttribute("role", "group");
-  bars.setAttribute("aria-label", "Seleccionar método de compresión del enlace");
+  const help = comparisonNode("p", "help", "Selecciona un método · Ordenados del enlace más corto al más largo");
+  const bars = setAttributes(comparisonNode("div", "bars"), { role: "group", "aria-label": "Seleccionar método de compresión del enlace" });
   result.before(section);
   section.append(header, help, bars, result);
   const facts = document.getElementById("shareInfoMethod")?.closest("dl");
-  const names = ["Directo", "DEFLATE", "POD-Context"];
-  const advanced = names.slice(2);
-  const extra = {};
-  if (facts) for (const name of advanced) {
-    const row = document.createElement("div");
-    const label = document.createElement("dt");
-    const value = document.createElement("dd");
-    label.textContent = name;
-    value.textContent = "Pendiente";
-    row.append(label, value);
+  const extra = facts ? node("dd", { textContent: "Pendiente" }) : null;
+  if (extra) {
+    const row = node("div");
+    row.append(node("dt", { textContent: contextName }), extra);
     facts.append(row);
-    extra[name] = value;
   }
-  const numbers = new Intl.NumberFormat("es-ES");
   const methods = new Map();
-  let selected = null;
-  let manual = false;
-  let plain = null;
-  let contextStart = null;
-  let contextTimer = null;
-  let contextClock = null;
+  let selected = null, manual = false, plain = null;
+  let contextStart = null, contextTimer = null, contextClock = null;
   const updateClock = () => {
-    if (contextStart !== null && contextClock) contextClock.textContent = `${((performance.now() - contextStart) / 1000).toLocaleString("es-ES", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
+    if (contextStart !== null && contextClock) contextClock.textContent = `${decimals.format((performance.now() - contextStart) / 1000)} s`;
   };
   const stopContext = () => {
     clearInterval(contextTimer);
-    contextTimer = null;
-    contextStart = null;
+    contextTimer = contextStart = null;
     contextClock?.closest(".share-comparison-pending")?.classList.remove("is-running");
     contextClock = null;
   };
@@ -260,80 +260,73 @@ export const createShareComparison = (onSelect) => {
     contextTimer = setInterval(updateClock, 100);
   };
   const render = () => {
-    const ordered = names.map((name) => ({ name, ...methods.get(name) })).filter((method) => method.encoded).sort((a, b) => a.encoded.length - b.encoded.length);
-    const best = ordered[0];
-    const maximum = Math.max(1, ...ordered.map((item) => item.encoded.length));
+    const ordered = methodNames.map(name => ({ name, ...methods.get(name) })).filter(method => method.encoded).sort((a, b) => a.encoded.length - b.encoded.length);
+    const maximum = Math.max(1, ...ordered.map(item => item.encoded.length));
     const focused = document.activeElement?.dataset?.method;
-    bars.replaceChildren(...ordered.map((method) => {
-      const item = createNode("button", { type: "button" });
+    bars.replaceChildren(...ordered.map((method, index) => {
+      const item = comparisonNode("button", "method", undefined, { type: "button" });
       item.dataset.method = method.name;
-      item.className = "share-comparison-method" + (method.name === best?.name ? " is-best" : "") + (method.name === selected ? " is-selected" : "");
+      item.classList.toggle("is-best", index === 0);
+      item.classList.toggle("is-selected", method.name === selected);
       item.setAttribute("aria-pressed", String(method.name === selected));
-      const value = createNode("strong", { className: "share-comparison-value" });
-      value.textContent = `${numbers.format(method.encoded.length)} car.`;
-      const track = createNode("div", { className: "share-comparison-track" });
-      const bar = createNode("div", { className: "share-comparison-bar" });
-      bar.style.width = `${Math.round(method.encoded.length / maximum * 1000) / 10}%`;
-      track.append(bar);
-      const name = createNode("span", { className: "share-comparison-name" });
-      name.textContent = method.name;
-      const delta = createNode("small", { className: "share-comparison-delta" });
-      const difference = plain === null ? 0 : plain - method.encoded.length;
-      delta.textContent = difference > 0 ? `−${numbers.format(difference)} caracteres · ${(difference / plain * 100).toLocaleString("es-ES", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} % menos` : difference < 0 ? `+${numbers.format(-difference)} caracteres · ${(-difference / plain * 100).toLocaleString("es-ES", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} % más` : "Referencia";
-      item.setAttribute("aria-label", `${method.name}: ${numbers.format(method.encoded.length)} caracteres, ${delta.textContent}`);
+      const length = method.encoded.length, formatted = numbers.format(length);
+      const { delta } = methodParts(item, method.name, `${formatted} car.`, Math.round(length / maximum * 1000) / 10);
+      const difference = plain === null ? 0 : plain - length;
+      const magnitude = Math.abs(difference);
+      delta.textContent = difference ? `${difference > 0 ? "−" : "+"}${numbers.format(magnitude)} caracteres · ${decimals.format(magnitude / plain * 100)} % ${difference > 0 ? "menos" : "más"}` : "Referencia";
+      item.setAttribute("aria-label", `${method.name}: ${formatted} caracteres, ${delta.textContent}`);
       item.onclick = () => onSelect(method.name);
-      item.append(value, track, name, delta);
       return item;
     }));
     contextClock = null;
-    const context = methods.get("POD-Context");
+    const context = methods.get(contextName);
     if (!context?.encoded) {
-      const pending = !context;
-      const running = pending && contextStart !== null;
-      const item = document.createElement("div");
-      item.className = "share-comparison-method share-comparison-pending" + (running ? " is-running" : "");
-      const name = createNode("span", { className: "share-comparison-name", textContent: "POD-Context" });
-      const value = createNode("strong", { className: "share-comparison-value", textContent: "—" });
+      const running = !context && contextStart !== null;
+      const item = comparisonNode("div", "method");
+      item.classList.add("share-comparison-pending");
+      item.classList.toggle("is-running", running);
+      const { value, delta } = methodParts(item, contextName, "—");
       if (running) {
         contextClock = value;
         updateClock();
       }
-      const track = createNode("div", { className: "share-comparison-track" });
-      track.setAttribute("role", "presentation");
-      const bar = createNode("div", { className: "share-comparison-bar" });
-      track.append(bar);
-      const delta = createNode("small", { className: "share-comparison-delta" });
-      delta.textContent = running ? "Comprimiendo…" : pending ? "Preparando…" : context.status;
-      item.append(value, track, name, delta);
+      delta.textContent = running ? "Comprimiendo…" : context ? context.status : "Preparando…";
       bars.append(item);
     }
-    if (focused) [...bars.children].find((item) => item.dataset.method === focused)?.focus({ preventScroll: true });
-    const waiting = advanced.some((name) => !methods.get(name));
-    status.textContent = plain === null ? "Preparando enlace…" : waiting ? "Calculando POD-Context…" : selected ? `${manual ? "Elegido" : "Automático"}: ${selected}` : "Sin resultados";
-    for (const name of advanced) if (extra[name]) {
-      const method = methods.get(name);
-      extra[name].textContent = method?.encoded ? `${numbers.format(method.encoded.length)} caracteres` : method?.status || "Calculando…";
-    }
+    if (focused) [...bars.children].find(item => item.dataset.method === focused)?.focus({ preventScroll: true });
+    status.textContent = plain === null ? "Preparando enlace…" : !context ? "Calculando POD-Context…" : selected ? `${manual ? "Elegido" : "Automático"}: ${selected}` : "Sin resultados";
+    if (extra) extra.textContent = context?.encoded ? `${numbers.format(context.encoded.length)} caracteres` : context?.status || "Calculando…";
   };
-  const reset = () => { stopContext(); methods.clear(); plain = null; selected = null; manual = false; result.textContent = ""; render(); };
+  const reset = () => {
+    stopContext();
+    methods.clear();
+    plain = selected = null;
+    manual = false;
+    result.textContent = "";
+    render();
+  };
   const setNative = (info) => {
     plain = info.directChars;
     for (const candidate of info.candidates) methods.set(candidate.name, candidate);
-    if (!info.candidates.some((candidate) => candidate.name === "DEFLATE")) methods.set("DEFLATE", { status: info.compressionStatus === "failed" ? "Falló" : "No disponible" });
+    if (!info.candidates.some(candidate => candidate.name === "DEFLATE")) methods.set("DEFLATE", { status: info.compressionStatus === "failed" ? "Falló" : "No disponible" });
     render();
   };
   const setResults = (group, candidates) => {
-    if (group === "POD-Context") stopContext();
-    methods.set(group, candidates.find((candidate) => candidate.name === group) || { status: "No aplicable" });
+    if (group === contextName) stopContext();
+    methods.set(group, candidates.find(candidate => candidate.name === group) || { status: "No aplicable" });
     render();
   };
-  const setFailure = (group) => {
-    if (!group || group === "POD-Context") stopContext();
-    const groupNames = group ? [group] : advanced;
-    for (const name of groupNames) methods.set(name, { status: "No disponible" });
+  const setFailure = (group = contextName) => {
+    group ||= contextName;
+    if (group === contextName) stopContext();
+    methods.set(group, { status: "No disponible" });
     render();
   };
-  const setSelected = (name, isManual) => { selected = name; manual = isManual; render(); };
+  const setSelected = (name, isManual) => {
+    selected = name;
+    manual = isManual;
+    render();
+  };
   render();
   return { reset, setNative, setResults, setFailure, setSelected, startContext, stopContext };
 };
