@@ -4,6 +4,7 @@ import { put, get } from "./arithmetic.js";
 import { decodeIdLists } from "./ids-codec.js";
 import { normalizeIdLists } from "../query/id-lists.js";
 import { MAX_SHARE_CHARS, checkShareSize, transformLimited } from "./share-limits.js";
+import { decodeContextHeader } from "./context-dictionaries.js";
 const PALETTES = ["default", "warm", "cool", "fire"];
 const HEAT_FIELDS = [["intensity", 20], ["radius", 20], ["opacity", 100], ["weight", 10]];
 const encoder = new TextEncoder();
@@ -161,8 +162,8 @@ export const encodeShareContext = (state, signal) => new Promise((resolve, rejec
     if (response?.error) return finish(Error(response.error));
     const bytes = response?.bytes;
     if (!(bytes instanceof Uint8Array) || !bytes.length) return finish(Error("Respuesta inválida del compresor"));
-    if (![4, 5, 6, 7].includes(bytes[0])) return finish(Error(`Formato del compresor incompatible (${bytes[0]}). Recarga la página`));
     try {
+      if (decodeContextHeader(bytes[0]).engine !== engine) throw Error("Diccionario POD-Context incompatible");
       finish(null, [candidate("POD-Context", "p", bytes)]);
     } catch (error) {
       finish(error);
@@ -181,15 +182,17 @@ export const decodeShare = async (value) => {
   const match = value.match(/^([abp])([A-Za-z0-9_-]+)$/);
   if (!match) throw Error("Formato de enlace compartido desconocido");
   let bytes = fromBase64(match[2]);
+  let contextEngine;
   if (match[1] === "b") {
     if (typeof DecompressionStream !== "function") throw Error("Este navegador no permite descomprimir el enlace");
     bytes = await transformLimited(bytes, new DecompressionStream("deflate-raw"));
   } else if (match[1] === "p") {
-    const kind = bytes[0];
-    if (![4, 5, 6, 7].includes(kind)) throw Error("Formato POD-Context desconocido");
+    const { engine, kind } = decodeContextHeader(bytes[0]);
+    contextEngine = engine;
+    bytes[0] = kind;
     if (kind === 5 || kind === 6) {
       const { decodeText } = await import("./context-text.js");
-      bytes = await decodeText(bytes, kind);
+      bytes = await decodeText(bytes, engine, kind);
       checkShareSize(bytes.length);
     }
     if (kind !== 5) {
@@ -202,7 +205,9 @@ export const decodeShare = async (value) => {
       }
     }
   }
-  return decodeData(bytes);
+  const state = decodeData(bytes);
+  if (contextEngine && shareEngine(state) !== contextEngine) throw Error("El diccionario POD-Context no corresponde al motor");
+  return state;
 };
 export const sharedFragment = () => location.hash.startsWith("#s=") ? location.hash.slice(3) : null;
 const contextName = "POD-Context";
