@@ -8,7 +8,7 @@ const patterns = {
   postpass: new RegExp(String.raw`${column}(?:\s+(?:NOT\s+)?IN\s*\(\s*${numeric}\s*\)|\s*=\s*ANY\s*\(\s*ARRAY\s*\[\s*${numeric}\s*\]\s*(?:::\s*(?:bigint|int8|integer|int4|int|smallint|int2)\s*\[\s*\])?\s*\))`, "gdiu"),
   qlever: new RegExp(String.raw`${variable}\s+(?:NOT\s+)?IN\s*\(\s*(?:${numeric}|(${osmIri}(?:\s*,\s*${osmIri})*))\s*\)`, "gdi")
 };
-const maskIgnored = (query, engine) => {
+export const maskIgnored = (query, engine) => {
   if (!/["'$<{#]|\/\/|--|\/\*/.test(query)) return query;
   const sql = engine === "postpass", sparql = engine === "qlever";
   const chars = query.split("");

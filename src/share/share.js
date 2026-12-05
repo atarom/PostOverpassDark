@@ -161,7 +161,7 @@ export const encodeShareContext = (state, signal) => new Promise((resolve, rejec
     if (response?.error) return finish(Error(response.error));
     const bytes = response?.bytes;
     if (!(bytes instanceof Uint8Array) || !bytes.length) return finish(Error("Respuesta inválida del compresor"));
-    if (![4, 5, 6].includes(bytes[0])) return finish(Error(`Formato del compresor incompatible (${bytes[0]}). Recarga la página`));
+    if (![4, 5, 6, 7].includes(bytes[0])) return finish(Error(`Formato del compresor incompatible (${bytes[0]}). Recarga la página`));
     try {
       finish(null, [candidate("POD-Context", "p", bytes)]);
     } catch (error) {
@@ -186,15 +186,20 @@ export const decodeShare = async (value) => {
     bytes = await transformLimited(bytes, new DecompressionStream("deflate-raw"));
   } else if (match[1] === "p") {
     const kind = bytes[0];
-    if (![4, 5, 6].includes(kind)) throw Error("Formato POD-Context desconocido");
-    if (kind !== 4) {
+    if (![4, 5, 6, 7].includes(kind)) throw Error("Formato POD-Context desconocido");
+    if (kind === 5 || kind === 6) {
       const { decodeText } = await import("./context-text.js");
       bytes = await decodeText(bytes, kind);
       checkShareSize(bytes.length);
     }
     if (kind !== 5) {
-      const { decodeContextIds } = await import("./context-ids.js");
-      bytes = decodeIdLists(decodeContextIds(bytes));
+      if (bytes[0] === 7) {
+        const { decodeQleverIds } = await import("./qlever-ids.js");
+        bytes = decodeQleverIds(bytes);
+      } else {
+        const { decodeContextIds } = await import("./context-ids.js");
+        bytes = decodeIdLists(decodeContextIds(bytes));
+      }
     }
   }
   return decodeData(bytes);

@@ -1,23 +1,30 @@
-import { encodeIdLists } from './ids-codec.js';
-import { encodeContextIds } from './context-ids.js';
-import { encodeText } from './context-text.js';
+import { encodeIdLists } from "./ids-codec.js";
+import { encodeContextIds } from "./context-ids.js";
+import { encodeText } from "./context-text.js";
+import { encodeQleverIds } from "./qlever-ids.js";
 self.onmessage = async ({ data }) => {
   try {
-    const packed = encodeIdLists(data.data, data.query, data.engine);
     let best;
-    if (packed) {
-      try {
-        best = encodeContextIds(packed);
-        const hybrid = await encodeText(best, 6, best.length);
-        if (hybrid) best = hybrid;
-      } catch (error) { if (!best && data.data.length > 16 * 1024 * 1024) throw error; }
+    const consider = async candidate => {
+      if (!candidate) return;
+      if (!best || candidate.length < best.length) best = candidate;
+      const hybrid = await encodeText(candidate, 6, best.length);
+      if (hybrid) best = hybrid;
+    };
+    try {
+      const packed = encodeIdLists(data.data, data.query, data.engine);
+      if (packed) await consider(encodeContextIds(packed));
+    } catch {}
+    if (data.engine === "qlever") {
+      try { await consider(encodeQleverIds(data.data, data.query)); } catch {}
     }
     try {
       const bytes = await encodeText(data.data, 5, best?.length);
       if (bytes) best = bytes;
     } catch (error) { if (!best) throw error; }
+    if (!best) throw Error("No se pudo comprimir con POD-Context");
     self.postMessage({ bytes: best }, [best.buffer]);
   } catch (error) {
-    self.postMessage({ error: error?.message || 'No se pudo comprimir con POD-Context' });
+    self.postMessage({ error: error?.message || "No se pudo comprimir con POD-Context" });
   }
 };
