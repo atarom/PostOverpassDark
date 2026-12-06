@@ -94,47 +94,66 @@ SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
   ?osm ?key ?value .
   FILTER(STRSTARTS(STR(?key), STR(osmkey:)))
 }` },
-  { title: "Carreteras que cruzan ríos sin puente ni túnel", description: "Candidatas a revisión: cruces geométricos con waterway=river sin bridge/tunnel positivos ni ford positivo en la carretera, y sin túnel o puente positivo en el río. Hasta 2.000 pares en la vista; no confirma un error.", query: `${OSM_GEO_PREFIXES}
+  { title: "Carreteras que cruzan ríos sin puente ni túnel", description: "Candidatas a revisión: cruces geométricos con waterway=river sin bridge/tunnel positivos ni ford positivo en la carretera, y sin túnel o puente positivo en el río. Ambas vías deben intersectar la vista actual. Hasta 2.000 pares; no confirma un error.", query: `${OSM_GEO_PREFIXES}
 ${GEOF_PREFIX}
 ${OSM_PREFIX}
 SELECT DISTINCT ?osm ?geometry ?rio_osm ?key ?value WHERE {
   { SELECT DISTINCT ?osm ?geometry ?rio_osm WHERE {
-    ?osm a osm:way ;
-         osmkey:highway ?highway ;
-         geo:hasGeometry/geo:asWKT ?geometry .
-    VALUES ?highway { "motorway" "trunk" "primary" "secondary" "tertiary" "unclassified" "residential" "service" "track" }
-    ?rio_osm a osm:way ;
-             osmkey:waterway "river" ;
-             geo:hasGeometry/geo:asWKT ?rio_geometry .
+    { SELECT DISTINCT ?osm ?geometry WHERE {
+      VALUES ?bbox { {{bbox}} }
+      ?osm a osm:way ;
+           osmkey:highway ?highway ;
+           geo:hasGeometry/geo:asWKT ?geometry .
+      VALUES ?highway { "motorway" "trunk" "primary" "secondary" "tertiary" "unclassified" "residential" "service" "track" }
+      FILTER(geof:sfIntersects(?geometry, ?bbox))
+      MINUS { ?osm osmkey:bridge ?puente . FILTER(?puente != "no") }
+      MINUS { ?osm osmkey:tunnel ?tunel . FILTER(?tunel != "no") }
+      MINUS { ?osm osmkey:ford ?vado . FILTER(?vado != "no") }
+    } }
+    { SELECT DISTINCT ?rio_osm ?rio_geometry WHERE {
+      VALUES ?bbox2 { {{bbox}} }
+      ?rio_osm a osm:way ;
+               osmkey:waterway "river" ;
+               geo:hasGeometry/geo:asWKT ?rio_geometry .
+      FILTER(geof:sfIntersects(?rio_geometry, ?bbox2))
+      MINUS { ?rio_osm osmkey:bridge ?puente_rio . FILTER(?puente_rio != "no") }
+      MINUS { ?rio_osm osmkey:tunnel ?tunel_rio . FILTER(?tunel_rio != "no") }
+    } }
     FILTER(geof:sfCrosses(?geometry, ?rio_geometry))
-    MINUS { ?osm osmkey:bridge ?puente . FILTER(?puente != "no") }
-    MINUS { ?osm osmkey:tunnel ?tunel . FILTER(?tunel != "no") }
-    MINUS { ?osm osmkey:ford ?vado . FILTER(?vado != "no") }
-    MINUS { ?rio_osm osmkey:bridge ?puente_rio . FILTER(?puente_rio != "no") }
-    MINUS { ?rio_osm osmkey:tunnel ?tunel_rio . FILTER(?tunel_rio != "no") }
-    VALUES ?bbox { {{bbox}} }
-    FILTER(geof:sfIntersects(?geometry, ?bbox))
   } LIMIT 2000 }
   ?osm ?key ?value .
   FILTER(STRSTARTS(STR(?key), STR(osmkey:)))
 }` },
-  { title: "Edificios que se solapan", description: "Edificios con solapamiento parcial (sfOverlaps), no simples contactos ni contención total. Solo pares sin layer en ambos edificios o con el mismo valor de layer. Hasta 2.000 pares dirigidos; acerca el mapa a un barrio.", query: `${OSM_GEO_PREFIXES}
+  { title: "Edificios que se solapan", description: "Edificios con solapamiento parcial (sfOverlaps), no simples contactos ni contención total. Solo pares sin layer en ambos edificios o con el mismo valor de layer. Ambos edificios deben intersectar la vista actual. Hasta 2.000 pares dirigidos; acerca el mapa a un barrio.", query: `${OSM_GEO_PREFIXES}
 ${GEOF_PREFIX}
 SELECT DISTINCT ?osm ?geometry ?otro_osm ?key ?value WHERE {
-  { SELECT DISTINCT ?osm ?geometry ?otro_osm WHERE {
-    ?osm osmkey:building ?building .
-    ?otro_osm osmkey:building ?otro_building .
-    ?otro_osm geo:hasGeometry/geo:asWKT ?otra_geometria .
-    FILTER(geof:sfOverlaps(?geometry, ?otra_geometria))
-    ?osm geo:hasGeometry/geo:asWKT ?geometry .
-    FILTER(?osm != ?otro_osm)
-    OPTIONAL { ?osm osmkey:layer ?layer . }
-    OPTIONAL { ?otro_osm osmkey:layer ?otro_layer . }
-    FILTER((!BOUND(?layer) && !BOUND(?otro_layer)) || (BOUND(?layer) && BOUND(?otro_layer) && ?layer = ?otro_layer))
-    FILTER(REGEX(STR(?geometry), "^(POLYGON|MULTIPOLYGON)", "i"))
-    VALUES ?bbox { {{bbox}} }
-    FILTER(geof:sfIntersects(?geometry, ?bbox))
-  } LIMIT 2000 }
+  {
+    SELECT DISTINCT ?osm ?geometry ?otro_osm WHERE {
+      {
+        SELECT DISTINCT ?osm ?geometry WHERE {
+          VALUES ?bbox { {{bbox}} }
+          ?osm osmkey:building [] .
+          ?osm geo:hasGeometry/geo:asWKT ?geometry .
+          FILTER(geof:sfIntersects(?geometry, ?bbox))
+          FILTER(REGEX(STR(?geometry), "^(POLYGON|MULTIPOLYGON)", "i"))
+        }
+      }
+      {
+        SELECT DISTINCT ?otro_osm ?otra_geometria WHERE {
+          VALUES ?bbox2 { {{bbox}} }
+          ?otro_osm osmkey:building [] .
+          ?otro_osm geo:hasGeometry/geo:asWKT ?otra_geometria .
+          FILTER(geof:sfIntersects(?otra_geometria, ?bbox2))
+          FILTER(REGEX(STR(?otra_geometria), "^(POLYGON|MULTIPOLYGON)", "i"))
+        }
+      }
+      FILTER(geof:sfOverlaps(?geometry, ?otra_geometria))
+      FILTER(?osm != ?otro_osm)
+      OPTIONAL { ?osm osmkey:layer ?layer . }
+      OPTIONAL { ?otro_osm osmkey:layer ?otro_layer . }
+      FILTER((!BOUND(?layer) && !BOUND(?otro_layer)) || (BOUND(?layer) && BOUND(?otro_layer) && ?layer = ?otro_layer))
+    } LIMIT 2000
+  }
   ?osm ?key ?value .
   FILTER(STRSTARTS(STR(?key), STR(osmkey:)))
 }` },
