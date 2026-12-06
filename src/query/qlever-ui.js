@@ -2,13 +2,13 @@ const OSM_GEO_PREFIXES = `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key
 PREFIX geo: <http://www.opengis.net/ont/geosparql#>`;
 const GEOF_PREFIX = `PREFIX geof: <http://www.opengis.net/def/function/geosparql/>`;
 const OSM_PREFIX = `PREFIX osm: <https://www.openstreetmap.org/>`;
-const OGC_PREFIX = `PREFIX ogc: <http://www.opengis.net/rdf#>`;
 export const QLEVER_PRESETS = [
   { title: "Elementos con automatic=* en España", description: "Elementos contenidos en la relación administrativa de España (1311341), con geometría y etiquetas OSM disponibles. Sin límite de resultados.", query: `${OSM_GEO_PREFIXES}
-${OGC_PREFIX}
+${GEOF_PREFIX}
 PREFIX osmrel: <https://www.openstreetmap.org/relation/>
 SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
-  osmrel:1311341 ogc:sfContains ?osm .
+  osmrel:1311341 geo:hasGeometry/geo:asWKT ?area .
+  FILTER(geof:sfContains(?area, ?geometry))
   ?osm osmkey:automatic ?automatic .
   ?osm geo:hasGeometry/geo:asWKT ?geometry .
   ?osm ?key ?value .
@@ -20,7 +20,8 @@ SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
   { SELECT DISTINCT ?osm ?geometry WHERE {
     ?osm osmkey:amenity "drinking_water" .
     ?osm geo:hasGeometry/geo:asWKT ?geometry .
-    FILTER(geof:sfIntersects(?geometry, {{bbox}}))
+    VALUES ?bbox { {{bbox}} }
+    FILTER(geof:sfIntersects(?geometry, ?bbox))
   } LIMIT 5000 }
   ?osm ?key ?value .
   FILTER(STRSTARTS(STR(?key), STR(osmkey:)))
@@ -32,7 +33,8 @@ SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
     ?osm osmkey:natural "peak" ;
          osmkey:ele ?ele .
     ?osm geo:hasGeometry/geo:asWKT ?geometry .
-    FILTER(geof:sfIntersects(?geometry, {{bbox}}))
+    VALUES ?bbox { {{bbox}} }
+    FILTER(geof:sfIntersects(?geometry, ?bbox))
   } LIMIT 5000 }
   ?osm ?key ?value .
   FILTER(STRSTARTS(STR(?key), STR(osmkey:)))
@@ -44,7 +46,8 @@ SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
     ?osm osmkey:natural "peak" .
     ?osm geo:hasGeometry/geo:asWKT ?geometry .
     MINUS { ?osm osmkey:ele [] . }
-    FILTER(geof:sfIntersects(?geometry, {{bbox}}))
+    VALUES ?bbox { {{bbox}} }
+    FILTER(geof:sfIntersects(?geometry, ?bbox))
   } LIMIT 5000 }
   ?osm ?key ?value .
   FILTER(STRSTARTS(STR(?key), STR(osmkey:)))
@@ -58,13 +61,15 @@ SELECT DISTINCT ?osm ?geometry ?otro_osm ?distancia_m ?key ?value WHERE {
       ?osm a osm:node ;
            osmkey:amenity "drinking_water" ;
            geo:hasGeometry/geo:asWKT ?geometry .
-      FILTER(geof:sfIntersects(?geometry, {{bbox}}))
+      VALUES ?bbox { {{bbox}} }
+      FILTER(geof:sfIntersects(?geometry, ?bbox))
     } }
     { SELECT DISTINCT ?otro_osm ?otra_geometria WHERE {
       ?otro_osm a osm:node ;
                 osmkey:amenity "drinking_water" ;
                 geo:hasGeometry/geo:asWKT ?otra_geometria .
-      FILTER(geof:sfIntersects(?otra_geometria, {{bbox}}))
+      VALUES ?bbox { {{bbox}} }
+      FILTER(geof:sfIntersects(?otra_geometria, ?bbox))
     } }
     FILTER(?osm != ?otro_osm)
     FILTER(geof:metricDistance(?geometry, ?otra_geometria) <= 10)
@@ -83,7 +88,8 @@ SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
          geo:hasGeometry/geo:asWKT ?geometry .
     VALUES ?highway { "motorway" "trunk" "primary" "secondary" "tertiary" "unclassified" "residential" }
     MINUS { ?osm osmkey:maxspeed [] . }
-    FILTER(geof:sfIntersects(?geometry, {{bbox}}))
+    VALUES ?bbox { {{bbox}} }
+    FILTER(geof:sfIntersects(?geometry, ?bbox))
   } LIMIT 5000 }
   ?osm ?key ?value .
   FILTER(STRSTARTS(STR(?key), STR(osmkey:)))
@@ -91,7 +97,6 @@ SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
   { title: "Carreteras que cruzan ríos sin puente ni túnel", description: "Candidatas a revisión: cruces geométricos con waterway=river sin bridge/tunnel positivos ni ford positivo en la carretera, y sin túnel o puente positivo en el río. Hasta 2.000 pares en la vista; no confirma un error.", query: `${OSM_GEO_PREFIXES}
 ${GEOF_PREFIX}
 ${OSM_PREFIX}
-${OGC_PREFIX}
 SELECT DISTINCT ?osm ?geometry ?rio_osm ?key ?value WHERE {
   { SELECT DISTINCT ?osm ?geometry ?rio_osm WHERE {
     ?osm a osm:way ;
@@ -99,33 +104,36 @@ SELECT DISTINCT ?osm ?geometry ?rio_osm ?key ?value WHERE {
          geo:hasGeometry/geo:asWKT ?geometry .
     VALUES ?highway { "motorway" "trunk" "primary" "secondary" "tertiary" "unclassified" "residential" "service" "track" }
     ?rio_osm a osm:way ;
-             osmkey:waterway "river" .
-    ?osm ogc:sfCrosses ?rio_osm .
+             osmkey:waterway "river" ;
+             geo:hasGeometry/geo:asWKT ?rio_geometry .
+    FILTER(geof:sfCrosses(?geometry, ?rio_geometry))
     MINUS { ?osm osmkey:bridge ?puente . FILTER(?puente != "no") }
     MINUS { ?osm osmkey:tunnel ?tunel . FILTER(?tunel != "no") }
     MINUS { ?osm osmkey:ford ?vado . FILTER(?vado != "no") }
     MINUS { ?rio_osm osmkey:bridge ?puente_rio . FILTER(?puente_rio != "no") }
     MINUS { ?rio_osm osmkey:tunnel ?tunel_rio . FILTER(?tunel_rio != "no") }
-    FILTER(geof:sfIntersects(?geometry, {{bbox}}))
+    VALUES ?bbox { {{bbox}} }
+    FILTER(geof:sfIntersects(?geometry, ?bbox))
   } LIMIT 2000 }
   ?osm ?key ?value .
   FILTER(STRSTARTS(STR(?key), STR(osmkey:)))
 }` },
   { title: "Edificios que se solapan", description: "Edificios con solapamiento parcial (sfOverlaps), no simples contactos ni contención total. Solo pares sin layer en ambos edificios o con el mismo valor de layer. Hasta 2.000 pares dirigidos; acerca el mapa a un barrio.", query: `${OSM_GEO_PREFIXES}
 ${GEOF_PREFIX}
-${OGC_PREFIX}
 SELECT DISTINCT ?osm ?geometry ?otro_osm ?key ?value WHERE {
   { SELECT DISTINCT ?osm ?geometry ?otro_osm WHERE {
     ?osm osmkey:building ?building .
     ?otro_osm osmkey:building ?otro_building .
-    ?osm ogc:sfOverlaps ?otro_osm .
+    ?otro_osm geo:hasGeometry/geo:asWKT ?otra_geometria .
+    FILTER(geof:sfOverlaps(?geometry, ?otra_geometria))
     ?osm geo:hasGeometry/geo:asWKT ?geometry .
     FILTER(?osm != ?otro_osm)
     OPTIONAL { ?osm osmkey:layer ?layer . }
     OPTIONAL { ?otro_osm osmkey:layer ?otro_layer . }
     FILTER((!BOUND(?layer) && !BOUND(?otro_layer)) || (BOUND(?layer) && BOUND(?otro_layer) && ?layer = ?otro_layer))
     FILTER(REGEX(STR(?geometry), "^(POLYGON|MULTIPOLYGON)", "i"))
-    FILTER(geof:sfIntersects(?geometry, {{bbox}}))
+    VALUES ?bbox { {{bbox}} }
+    FILTER(geof:sfIntersects(?geometry, ?bbox))
   } LIMIT 2000 }
   ?osm ?key ?value .
   FILTER(STRSTARTS(STR(?key), STR(osmkey:)))
@@ -139,7 +147,8 @@ SELECT DISTINCT ?osm ?geometry ?otro_osm ?wikidata_qid ?key ?value WHERE {
     ?otro_osm osm2rdfkey:wikidata ?qid .
     FILTER(?osm != ?otro_osm)
     ?osm geo:hasGeometry/geo:asWKT ?geometry .
-    FILTER(geof:sfIntersects(?geometry, {{bbox}}))
+    VALUES ?bbox { {{bbox}} }
+    FILTER(geof:sfIntersects(?geometry, ?bbox))
     BIND(STRAFTER(STR(?qid), "http://www.wikidata.org/entity/") AS ?wikidata_qid)
   } LIMIT 2000 }
   OPTIONAL {
@@ -152,7 +161,8 @@ ${OSM_GEO_PREFIXES}
 ${GEOF_PREFIX}
 SELECT ?key (COUNT(DISTINCT ?osm) AS ?total) WHERE {
   ?osm geo:hasGeometry/geo:asWKT ?geometry .
-  FILTER(geof:sfIntersects(?geometry, {{bbox}}))
+  VALUES ?bbox { {{bbox}} }
+  FILTER(geof:sfIntersects(?geometry, ?bbox))
   ?osm ?key ?value .
   FILTER(STRSTARTS(STR(?key), STR(osmkey:)))
 }
@@ -186,7 +196,8 @@ SELECT DISTINCT ?osm ?geometry ?key ?value WHERE {
     ?osm osmkey:building ?building .
     ?osm geo:hasGeometry/geo:asWKT ?geometry .
     FILTER(REGEX(STR(?geometry), "^(POLYGON|MULTIPOLYGON)", "i"))
-    FILTER(geof:sfIntersects(?geometry, {{bbox}}))
+    VALUES ?bbox { {{bbox}} }
+    FILTER(geof:sfIntersects(?geometry, ?bbox))
   } LIMIT 5000 }
   ?osm ?key ?value .
   FILTER(STRSTARTS(STR(?key), STR(osmkey:)))
