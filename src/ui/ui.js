@@ -71,12 +71,12 @@ export const createUI = ({ map, status, dataOutput, dataView, overlay, overlayLo
     return result;
   };
   const showQLeverAge = (parent) => {
-    const age = createNode("div", { className: "pod-status-details", textContent: "Última edición OSM: consultando…" });
+    const age = createNode("div", { className: "pod-status-details", textContent: "Fecha del planet OSM: consultando…" });
     parent.append(age);
     void getQLeverTimestamp().then((timestamp) => {
       if (!status.contains(age)) return;
       if (timestamp === null) {
-        age.textContent = "Última edición OSM: no disponible";
+        age.textContent = "Fecha del planet OSM: no disponible";
         return;
       }
       const refresh = () => {
@@ -84,7 +84,7 @@ export const createUI = ({ map, status, dataOutput, dataView, overlay, overlayLo
         const info = describeQLeverTimestamp(timestamp);
         age.textContent = info.text;
         age.style.color = info.color;
-        qleverAgeTimer = setTimeout(refresh, 60000 - Math.max(0, Date.now() - timestamp) % 60000 + 35);
+        qleverAgeTimer = setTimeout(refresh, 86400000 - Date.now() % 86400000 + 35);
       };
       refresh();
     });
