@@ -19,13 +19,13 @@ export const applySimpleArea = (template, engine, id) => {
   if (at < 0) throw Error("La consulta simple no contiene filtro espacial");
   const replace = (value) => template.slice(0, at) + value + template.slice(at + marker.length);
   if (engine === "overpass") {
-    const query = replace("(area.podArea)");
+    const query = replace("(area.searchArea)");
     const header = query.indexOf(";\n") + 2;
     if (header < 2) throw Error("Cabecera Overpass no válida");
-    const select = `area(${3600000000 + id})->.podArea;`;
+    const select = `area(${3600000000 + id})->.searchArea;`;
     return query.slice(0, header) + select + "\n" + query.slice(header);
   }
-  if (engine === "postpass") return replace(`AND EXISTS (SELECT 1 FROM postpass_polygon AS pod_area WHERE pod_area.osm_type = 'R' AND pod_area.osm_id = ${id} AND ST_Intersects(postpass_pointlinepolygon.geom,pod_area.geom))`);
-  if (engine === "qlever") return replace(`<https://www.openstreetmap.org/relation/${id}> geo:hasGeometry/geo:asWKT ?podArea .\n  FILTER(geof:sfIntersects(?geom,?podArea))`);
+  if (engine === "postpass") return replace(`AND EXISTS (SELECT 1 FROM postpass_polygon AS search_area WHERE search_area.osm_type = 'R' AND search_area.osm_id = ${id} AND ST_Intersects(postpass_pointlinepolygon.geom,search_area.geom))`);
+  if (engine === "qlever") return replace(`<https://www.openstreetmap.org/relation/${id}> geo:hasGeometry/geo:asWKT ?searchArea .\n  FILTER(geof:sfIntersects(?geom,?searchArea))`);
   throw Error("Motor de consultas no disponible");
 };
