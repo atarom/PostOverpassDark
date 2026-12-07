@@ -29,3 +29,39 @@ export const applySimpleArea = (template, engine, id) => {
   if (engine === "qlever") return replace(`<https://www.openstreetmap.org/relation/${id}> geo:hasGeometry/geo:asWKT ?searchArea .\n  FILTER(geof:sfIntersects(?geom,?searchArea))`);
   throw Error("Motor de consultas no disponible");
 };
+export const createSimpleAreaOutline = ({ map, ol }) => {
+  const source = new ol.source.Vector({ wrapX: false });
+  const layer = new ol.layer.Vector({ source, style: { "stroke-color": "#85d5ef", "stroke-width": 1.5, "stroke-line-dash": [7, 5] } });
+  const layers = map.getLayers();
+  const index = layers.getArray().findIndex((item) => item instanceof ol.layer.WebGLVector);
+  layers.insertAt(index < 0 ? layers.getLength() : index, layer);
+  const format = new ol.format.GeoJSON();
+  let current = null;
+  const clear = () => {
+    if (!current) return;
+    current = null;
+    source.clear(true);
+  };
+  const show = (geometry) => {
+    if (current && current === geometry) return true;
+    clear();
+    if (!geometry) return false;
+    try {
+      const rings = geometry.type === "Polygon" ? geometry.coordinates : geometry.type === "MultiPolygon" ? geometry.coordinates.flat() : [];
+      if (!Array.isArray(rings) || !rings.length || !rings.every((ring) => Array.isArray(ring) && ring.length >= 4 && ring.every((point) => Array.isArray(point) && Number.isFinite(point[0]) && Number.isFinite(point[1])))) return false;
+      const lines = format.readGeometry({ type: "MultiLineString", coordinates: rings }, { dataProjection: "EPSG:4326", featureProjection: map.getView().getProjection() });
+      if (!lines || !lines.getExtent().every(Number.isFinite)) return false;
+      source.addFeature(new ol.Feature({ geometry: lines }));
+      current = geometry;
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  const fit = () => {
+    if (!current) return;
+    const extent = source.getExtent();
+    if (extent.every(Number.isFinite)) map.getView().fit(extent, { padding: [28, 28, 28, 28], maxZoom: 17, duration: 300 });
+  };
+  return { show, clear, fit };
+};

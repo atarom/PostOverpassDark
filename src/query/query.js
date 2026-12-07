@@ -130,7 +130,43 @@ export const createQueryPreparer = ({ map, ol, storage, areaStoreKey, log, getCu
     const timer = setTimeout(() => { signal?.removeEventListener("abort", abort); resolve(); }, ms);
     signal?.addEventListener("abort", abort, { once: true });
   });
-  const relationId = async (name, signal, report = log) => {
+  let outlineCache = null;
+  const requestNominatim = async (endpoint, params, input, signal) => {
+    while (Date.now() - lastNominatim < 1000) await waitNominatim(1000 - (Date.now() - lastNominatim), signal);
+    signal?.throwIfAborted();
+    try {
+      lastNominatim = Date.now();
+      const timeout = AbortSignal.timeout(20000);
+      const response = await fetch(`https://nominatim.openstreetmap.org/${endpoint}?${params}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+      if (!response.ok) throw Error(`HTTP ${response.status}`);
+      const list = await response.json();
+      if (!Array.isArray(list)) throw Error("Formato de respuesta no válido");
+      signal?.throwIfAborted();
+      return list;
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw Error(`Respuesta inválida de Nominatim para: ${input} (${error.message || error})`);
+    }
+  };
+  const outlineParams = { polygon_geojson: "1", polygon_threshold: "0.0001" };
+  const rememberOutline = (id, item) => {
+    const geometry = item?.geojson;
+    outlineCache = { id, geometry: geometry?.type === "Polygon" || geometry?.type === "MultiPolygon" ? geometry : null };
+    return outlineCache;
+  };
+  const outlineForId = async (id, input, signal, report) => {
+    if (outlineCache?.id === id) return outlineCache;
+    try {
+      const params = new URLSearchParams({ format: "jsonv2", osm_ids: `R${id}`, ...outlineParams });
+      const list = await requestNominatim("lookup", params, input, signal);
+      return rememberOutline(id, list.find((entry) => entry?.osm_type === "relation" && Number(entry.osm_id) === id));
+    } catch (error) {
+      signal?.throwIfAborted();
+      report("No se pudo obtener el contorno: " + (error.message || error));
+      return { id, geometry: null };
+    }
+  };
+  const resolveRelation = async (name, signal, report, includeOutline) => {
     signal?.throwIfAborted();
     const input = name.trim();
     if (!input) throw Error("Escribe una zona geográfica");
@@ -139,39 +175,28 @@ export const createQueryPreparer = ({ map, ol, storage, areaStoreKey, log, getCu
       const id = Number(direct[1]);
       if (!validId(id)) throw Error("ID de relación OSM no válido: " + input);
       report("Relación OSM por ID: " + id);
-      return id;
+      return includeOutline ? outlineForId(id, input, signal, report) : { id };
     }
     const key = input.toLocaleLowerCase();
     const cached = areaCache[key];
     if (Number.isSafeInteger(cached) && validId(cached - 3600000000)) {
       report("geocodeArea desde caché: " + input);
-      return cached - 3600000000;
+      const id = cached - 3600000000;
+      return includeOutline ? outlineForId(id, input, signal, report) : { id };
     }
     report("Resolviendo geocodeArea: " + input);
-    while (Date.now() - lastNominatim < 1000) await waitNominatim(1000 - (Date.now() - lastNominatim), signal);
-    signal?.throwIfAborted();
-    const params = new URLSearchParams({ format: "json", limit: "10", q: input });
-    let list;
-    try {
-      lastNominatim = Date.now();
-      const timeout = AbortSignal.timeout(20000);
-      const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
-      if (!response.ok) throw Error(`HTTP ${response.status}`);
-      list = await response.json();
-      if (!Array.isArray(list)) throw Error("Formato de respuesta no válido");
-    } catch (error) {
-      signal?.throwIfAborted();
-      throw Error(`Respuesta inválida de Nominatim para: ${input} (${error.message || error})`);
-    }
-    signal?.throwIfAborted();
+    const params = new URLSearchParams({ format: includeOutline ? "jsonv2" : "json", limit: "10", q: input, ...(includeOutline ? outlineParams : {}) });
+    const list = await requestNominatim("search", params, input, signal);
     const item = list.find((entry) => entry?.osm_type === "relation" && validId(Number(entry.osm_id)));
     if (!item) throw Error("Sin relación OSM utilizable como geocodeArea: " + input);
     const id = Number(item.osm_id);
     areaCache[key] = 3600000000 + id;
     try { storage.setItem(areaStoreKey, JSON.stringify(areaCache)); } catch {}
     report("Área resuelta: " + (item.display_name || input));
-    return id;
+    return includeOutline ? rememberOutline(id, item) : { id };
   };
+  const relationId = async (name, signal, report = log) => (await resolveRelation(name, signal, report, false)).id;
+  const relationArea = (name, signal, report = log) => resolveRelation(name, signal, report, true);
   const turboDate = (spec) => {
     const match = String(spec).trim().toLowerCase().replace(/\s+/g, "").match(/^(\d+)(seconds?|minutes?|hours?|days?|weeks?|months?|years?)$/);
     if (!match) throw Error("Fecha relativa no válida: " + spec);
@@ -208,5 +233,5 @@ export const createQueryPreparer = ({ map, ol, storage, areaStoreKey, log, getCu
     }
     return parts.map((part) => part.text).join("").trim();
   };
-  return { relationId, prep: (text, signal, engine) => engine === "qlever" ? resolveQLeverAreas(freezeSpatial(text,"qlever",mapBounds(),getPolygon(),false,isWorld()), relationId, signal) : engine === "postpass" ? prepPostpass(text, signal) : prepOverpass(text, signal) };
+  return { relationId, relationArea, prep: (text, signal, engine) => engine === "qlever" ? resolveQLeverAreas(freezeSpatial(text,"qlever",mapBounds(),getPolygon(),false,isWorld()), relationId, signal) : engine === "postpass" ? prepPostpass(text, signal) : prepOverpass(text, signal) };
 };

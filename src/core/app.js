@@ -4,7 +4,7 @@ import { createQueryCooldown } from "./query-cooldown.js";
 import { storage } from "./storage.js";
 import { createOverpassRequester } from "../query/overpass-de-request.js";
 import { createSimpleEditor, buildSimpleQuery, buildSimpleTemplate } from "../query/simple-query.js";
-import { createSimpleAreaInput, applySimpleArea } from "../query/simple-area.js";
+import { createSimpleAreaInput, applySimpleArea, createSimpleAreaOutline } from "../query/simple-area.js";
 import { QLEVER_PRESETS } from "../query/qlever-ui.js";
 import { createEditor } from "../query/editor.js";
 import { createQueryPreparer, isTextOnlyQuery, freezeSpatial } from "../query/query.js";
@@ -42,7 +42,14 @@ const initializeApp = (deps) => {
   let busy = false;
   let cooldown;
   let queryMode = "advanced";
+  let searchOutline;
+  let areaRevision = 0;
+  const clearSearchOutline = () => {
+    areaRevision++;
+    searchOutline?.clear();
+  };
   const setQueryMode = (next) => {
+    if (next !== queryMode && next !== "simple") clearSearchOutline();
     queryMode = next;
     queryNode.parentElement.dataset.queryMode = next;
     cooldown?.sync();
@@ -97,11 +104,12 @@ const initializeApp = (deps) => {
   editor = createEditor({ deps, queryNode, wrapMode: wrap, engine: getEngine(), defaults, onChange: () => { syncPreset(); cooldown?.sync(); } });
   const simpleEvents = { onChange: () => cooldown?.sync(), onActivate: () => setQueryMode("simple") };
   const simpleEditor = createSimpleEditor({ deps, parent: $("simpleQuery"), ...simpleEvents });
-  const simpleArea = createSimpleAreaInput({ parent: $("simpleQueryRow"), ...simpleEvents });
+  const simpleArea = createSimpleAreaInput({ parent: $("simpleQueryRow"), ...simpleEvents, onChange: () => { clearSearchOutline(); cooldown?.sync(); } });
   const getSimpleArea = () => simpleArea.value.trim();
-  const namedSimpleQuery = async (text, engine, name, signal, log = () => {}) => {
+  const namedSimpleQuery = async (text, engine, name, signal, log = () => {}, includeOutline = false) => {
     const template = buildSimpleTemplate(text, engine);
-    return applySimpleArea(template, engine, await preparer.relationId(name, signal, log));
+    const area = includeOutline ? await preparer.relationArea(name, signal, log) : { id: await preparer.relationId(name, signal, log) };
+    return { query: applySimpleArea(template, engine, area.id), geometry: area.geometry };
   };
   const getActiveQuery = () => queryMode === "simple" ? simpleEditor.getQuery() : editor.getQuery();
   $("simpleQueryLabel").addEventListener("click", () => { setQueryMode("simple"); simpleEditor.focus(); });
@@ -118,6 +126,7 @@ const initializeApp = (deps) => {
   for (const key of ["radius", "intensity", "opacity", "weight"]) heatElements[key + "Value"] = $("heat" + key[0].toUpperCase() + key.slice(1) + "Val");
   const mapController = createMapController({ ol: deps.ol, storage, heatStoreKey: STORE.heat, renderMode, heatElements });
   const map = mapController.map;
+  searchOutline = createSimpleAreaOutline({ map, ol: deps.ol });
   const { get: getCustomBBox, getPolygon, isWorld } = mapController.bboxTool;
   const searchBounds = () => bboxBounds(getCustomBBox() ?? visibleBBox(map, deps.ol));
   cooldown = createQueryCooldown({ editor: { getQuery: getActiveQuery }, endpoint, map, ol: deps.ol, button: runButton, isBusy: () => busy, getMode: () => queryMode, getCustomBBox, getPolygon, getArea: getSimpleArea });
@@ -149,7 +158,7 @@ const initializeApp = (deps) => {
   };
   createShareDialog({ getState: shareState, resolveQuery: (signal) => {
     const areaName = queryMode === "simple" ? getSimpleArea() : "";
-    return areaName ? namedSimpleQuery(getActiveQuery(), editor.getEngine(), areaName, signal) : undefined;
+    return areaName ? namedSimpleQuery(getActiveQuery(), editor.getEngine(), areaName, signal).then((area) => area.query) : undefined;
   } });
   let bookmarkRun = null;
   let bookmarkRevision = 0;
@@ -389,6 +398,7 @@ const initializeApp = (deps) => {
     const runId = ++runSeq;
     const runMode = queryMode;
     const areaName = runMode === "simple" ? getSimpleArea() : "";
+    const outlineRevision = areaRevision;
     const queryText = getActiveQuery();
     const engine = editor.getEngine();
     const textOnly = runMode === "advanced" && isTextOnlyQuery(queryText, engine);
@@ -402,11 +412,16 @@ const initializeApp = (deps) => {
     timer = null;
     ui.overlayOpen("Preparando consulta…");
     try {
-      const namedQuery = areaName ? await namedSimpleQuery(queryText, engine, areaName, active.signal, ui.log) : null;
+      const namedArea = areaName ? await namedSimpleQuery(queryText, engine, areaName, active.signal, ui.log, true) : null;
+      const namedQuery = namedArea?.query ?? null;
       const template = runMode === "simple" ? namedQuery ?? buildSimpleTemplate(queryText, engine) : null;
       const sharedQuery = runMode === "simple" ? namedQuery ?? simpleQuery(queryText, engine) : sharedAdvancedQuery(queryText, engine);
       const query = normalizeIdLists(runMode === "simple" ? sharedQuery : await preparer.prep(queryText, active.signal, engine), engine);
       if (runId !== runSeq) return;
+      active.signal.throwIfAborted();
+      if (namedArea && outlineRevision === areaRevision) {
+        if (!searchOutline.show(namedArea.geometry)) ui.log("Contorno de la zona no disponible; la consulta mantiene su relación OSM.");
+      }
       if (template !== null && editor.getQuery() !== template) editor.setQuery(template);
       if (engine === "overpass") {
         const timeout = query.match(/\[\s*timeout\s*:\s*(\d+)\s*\]/i);
@@ -443,6 +458,7 @@ const initializeApp = (deps) => {
       }
       const rebase = cooldown.locked();
       geoResult(result, start);
+      if (namedArea && outlineRevision === areaRevision && !result.geo.features.length) searchOutline.fit();
       cooldown.rebaseAfterFit(queryText, url, rebase, runMode, areaName);
     } catch (error) {
       if (runId !== runSeq) return;
