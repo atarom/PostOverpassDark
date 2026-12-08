@@ -1,4 +1,5 @@
 import { bindResize, bindResizeKeys, loadStylesheet } from "../core/utils.js";
+import { storage } from "../core/storage.js";
 import { featureTags, numericValue } from "../analysis/analysis.js";
 import { shapeReason } from "../analysis/shape-analysis.js";
 import { purgeIcon } from "../analysis/purge-controls.js";
@@ -24,8 +25,7 @@ const labelOf = (feature, key = "name") => {
   const ref = String(id).includes("/") ? String(id) : type && id !== "" ? `${type}/${id}` : String(id);
   return { name: String(name), ref, reference };
 };
-const readPreference = (key) => { try { return localStorage.getItem(`postoverpassdark:results-${key}`); } catch { return null; } };
-const savePreference = (key, value) => { try { localStorage.setItem(`postoverpassdark:results-${key}`, String(value)); } catch {} };
+const WIDTH_KEY = "postoverpassdark:results-width";
 const element = (tag, className = "", text = "", attributes = {}) => {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -96,7 +96,7 @@ export const createResultsList = ({ container, controller, getIds }) => {
   updateViewLock();
   mapControls.append(toggle, viewLock);
   const desktop = matchMedia("(min-width: 1050px)");
-  let desiredWidth = Math.max(240, Number(readPreference("width")) || 300);
+  let desiredWidth = Math.max(240, Number(storage.getItem(WIDTH_KEY)) || 300);
   const maxWidth = () => Math.max(240, app.clientWidth - (app.classList.contains("pod-sidebar-hidden") ? 328 : 656));
   const visible = () => !panel.hidden;
   const syncWidth = () => {
@@ -341,7 +341,7 @@ export const createResultsList = ({ container, controller, getIds }) => {
   close.onclick = () => { hide(); toggle.focus(); };
   panel.addEventListener("keydown", (event) => { if (event.key === "Escape") { event.stopPropagation(); hide(); toggle.focus(); } });
   desktop.addEventListener("change", () => { setVisible(visible()); schedulePaint(); });
-  const saveWidth = () => savePreference("width", desiredWidth);
+  const saveWidth = () => storage.setItem(WIDTH_KEY, String(desiredWidth));
   const currentWidth = () => panel.getBoundingClientRect().width;
   bindResize(resizer, { owner: app, activeClass: "pod-results-resizing", enabled: () => desktop.matches, start: (event) => {
     const x = event.clientX;

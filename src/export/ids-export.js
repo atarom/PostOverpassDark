@@ -1,4 +1,5 @@
 import { loadStylesheet, downloadBlob } from "../core/utils.js";
+import { storage } from "../core/storage.js";
 import { formatJosmIds } from "./osm-identifiers.js";
 const createNode = (tag, properties) => Object.assign(document.createElement(tag), properties);
 const TYPES = ["node", "way", "rel"];
@@ -21,17 +22,15 @@ const MAX_SAMPLE = 60;
 const MAX_CHARS = 12000;
 const defaults = { preset: "markdown", domain: "www.openstreetmap.org", node: true, way: true, rel: true };
 const optionsFromStorage = () => {
-  try {
-    const stored = JSON.parse(localStorage.getItem(STORE) || "null");
-    if (!stored || typeof stored !== "object") return { ...defaults };
-    return {
-      preset: PRESETS.some(([key]) => key === stored.preset) ? stored.preset : defaults.preset,
-      domain: ["www.openstreetmap.org", "osm.org"].includes(stored.domain) ? stored.domain : defaults.domain,
-      node: typeof stored.node === "boolean" ? stored.node : true,
-      way: typeof stored.way === "boolean" ? stored.way : true,
-      rel: typeof stored.rel === "boolean" ? stored.rel : true
-    };
-  } catch { return { ...defaults }; }
+  const stored = storage.getJSON(STORE);
+  if (!stored || typeof stored !== "object") return { ...defaults };
+  return {
+    preset: PRESETS.some(([key]) => key === stored.preset) ? stored.preset : defaults.preset,
+    domain: ["www.openstreetmap.org", "osm.org"].includes(stored.domain) ? stored.domain : defaults.domain,
+    node: typeof stored.node === "boolean" ? stored.node : true,
+    way: typeof stored.way === "boolean" ? stored.way : true,
+    rel: typeof stored.rel === "boolean" ? stored.rel : true
+  };
 };
 const formatIds = (groups, preset, domain = "www.openstreetmap.org") => {
   const present = TYPES.filter((type) => groups[type]?.length);
@@ -124,7 +123,7 @@ export const createIdsExporter = ({ getIds }) => {
   let revision = 0;
   const notify = (text, error = false) => { message.textContent = text; message.classList.toggle("err", error); };
   const current = () => ({ preset: preset.select.value, domain: domain.select.value, ...Object.fromEntries(TYPES.map((type) => [type, checkboxes[type].checked])) });
-  const persist = () => { try { localStorage.setItem(STORE, JSON.stringify(current())); } catch {} };
+  const persist = () => storage.setJSON(STORE, current());
   const syncButtons = () => { copy.disabled = download.disabled = busy || !cache?.count; };
   const refresh = () => {
     if (!dialog.open) return;

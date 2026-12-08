@@ -11,7 +11,26 @@ export const storage = {
   setItem(key, value) {
     try {
       localStorage.setItem(key, value);
-    } catch {}
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  getJSON(key, fallback = null) {
+    try {
+      const value = storage.getItem(key);
+      return value === null ? fallback : JSON.parse(value);
+    } catch {
+      return fallback;
+    }
+  },
+  setJSON(key, value) {
+    try {
+      const text = JSON.stringify(value);
+      return text !== undefined && storage.setItem(key, text);
+    } catch {
+      return false;
+    }
   },
   removeItem(key) {
     try {
@@ -24,12 +43,8 @@ if (endpoint) {
   const listKey = "postoverpassdark:custom-endpoints";
   const selectedKey = "postoverpassdark:endpoint";
   const readList = () => {
-    try {
-      const saved = JSON.parse(storage.getItem(listKey) || "[]");
-      return Array.isArray(saved) ? saved.filter((item) => item && typeof item.name === "string" && typeof item.url === "string" && item.name.trim() && /^https:\/\//i.test(item.url)) : [];
-    } catch {
-      return [];
-    }
+    const saved = storage.getJSON(listKey, []);
+    return Array.isArray(saved) ? saved.filter((item) => item && typeof item.name === "string" && typeof item.url === "string" && item.name.trim() && /^https:\/\//i.test(item.url)) : [];
   };
   let servers = readList();
   const normalize = (value) => {
@@ -103,7 +118,7 @@ if (endpoint) {
   };
   const persist = (selected = endpoint.value) => {
     const previous = endpoint.value;
-    storage.setItem(listKey, JSON.stringify(servers));
+    storage.setJSON(listKey, servers);
     renderOptions(selected);
     if (endpoint.value !== previous) endpoint.dispatchEvent(new Event("change", { bubbles: true }));
     renderList();

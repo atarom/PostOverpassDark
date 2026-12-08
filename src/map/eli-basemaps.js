@@ -1,4 +1,5 @@
 import { loadStylesheet } from "../core/utils.js";
+import { storage } from "../core/storage.js";
 const INDEX_URL = "https://osmlab.github.io/editor-layer-index/imagery.geojson";
 const FAVORITES_KEY = "postoverpassdark:eli:favorites";
 const ADJUSTMENTS_KEY = "postoverpassdark:eli:adjustments";
@@ -6,17 +7,13 @@ const IMAGE_RANGES = [["opacity", "Opacidad", 100], ["brightness", "Brillo", 200
 const DEFAULT_ADJUSTMENTS = { opacity: 100, brightness: 100, contrast: 100, saturation: 100, blend: "normal" };
 const BLEND_MODES = new Set(["normal", "multiply", "screen", "overlay", "darken", "lighten", "difference"]);
 const loadAdjustments = () => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(ADJUSTMENTS_KEY) || "{}");
-    return new Map(saved && typeof saved === "object" && !Array.isArray(saved) ? Object.entries(saved).filter(([, value]) => value && typeof value === "object" && !Array.isArray(value)) : []);
-  } catch { return new Map(); }
+  const saved = storage.getJSON(ADJUSTMENTS_KEY, {});
+  return new Map(saved && typeof saved === "object" && !Array.isArray(saved) ? Object.entries(saved).filter(([, value]) => value && typeof value === "object" && !Array.isArray(value)) : []);
 };
 const safeNumber = (value, fallback, min, max) => Number.isFinite(Number(value)) ? Math.max(min, Math.min(max, Number(value))) : fallback;
 const loadFavorites = () => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(FAVORITES_KEY) || "[]");
-    return new Set(Array.isArray(saved) ? saved.filter((id) => typeof id === "string") : []);
-  } catch { return new Set(); }
+  const saved = storage.getJSON(FAVORITES_KEY, []);
+  return new Set(Array.isArray(saved) ? saved.filter((id) => typeof id === "string") : []);
 };
 const TOKEN = /\{([^{}]+)\}/g;
 const SECURE_URL = (value) => {
@@ -123,10 +120,7 @@ export const createEliBasemaps = ({ ol, map }) => {
     paintAdjustments();
   };
   const storageMessage = "No se pudieron guardar las preferencias en este navegador.";
-  const save = (key, value) => {
-    try { localStorage.setItem(key, JSON.stringify(value)); storageError = false; }
-    catch { storageError = true; }
-  };
+  const save = (key, value) => { storageError = !storage.setJSON(key, value); };
   const persistAdjustments = () => {
     if (!active || !layer) return;
     const values = Object.fromEntries(Object.entries(controls).map(([name, input]) => [name, name === "blend" ? input.value : Number(input.value)]));
