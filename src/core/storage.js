@@ -116,12 +116,14 @@ if (endpoint) {
     cancel.hidden = true;
     url.setCustomValidity("");
   };
+  const storageWarning = "Cambios aplicados solo en esta sesión. No se pudieron guardar los servidores en este navegador.";
   const persist = (selected = endpoint.value) => {
     const previous = endpoint.value;
-    storage.setJSON(listKey, servers);
+    const saved = storage.setJSON(listKey, servers);
     renderOptions(selected);
     if (endpoint.value !== previous) endpoint.dispatchEvent(new Event("change", { bubbles: true }));
     renderList();
+    return saved;
   };
   const renderList = () => {
     list.replaceChildren();
@@ -143,8 +145,7 @@ if (endpoint) {
         const selected = endpoint.value === server.url ? DEFAULT_ENDPOINT : endpoint.value;
         servers.splice(index, 1);
         resetForm();
-        persist(selected);
-        notice.textContent = "Servidor eliminado.";
+        notice.textContent = persist(selected) ? "Servidor eliminado." : storageWarning;
       });
       row.append(title, edit, remove);
       list.append(row);
@@ -179,8 +180,7 @@ if (endpoint) {
     else servers.push({ name: label, url: value });
     const selected = oldUrl && endpoint.value === oldUrl ? value : endpoint.value;
     resetForm();
-    persist(selected);
-    notice.textContent = "Servidores guardados localmente. No se incluyen en enlaces compartidos.";
+    notice.textContent = persist(selected) ? "Servidores guardados localmente. No se incluyen en enlaces compartidos." : storageWarning;
   });
   endpoint.addEventListener("change", () => {
     if (endpoint.selectedOptions.length) storage.setItem(selectedKey, endpoint.value);

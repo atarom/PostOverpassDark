@@ -1,6 +1,6 @@
 import { searchAreaFilter } from "./simple-query.js";
 import { polygonQL, polygonSQL } from "../map/query-polygon.js";
-import { bboxBounds, visibleBBox, normalizeBBox, bboxRanges, roundCoordinate as coord, wrapLongitude } from "../map/query-bbox.js";
+import { bboxBounds, visibleBBox, normalizeBBox, bboxRanges, roundCoordinate as coord } from "../map/query-bbox.js";
 import { isQLeverTable, prepareQLever, resolveQLeverAreas } from "./qlever.js";
 const postpassSegments = (input) => {
   const parts = [];
@@ -76,10 +76,8 @@ const spatialValue = (token,engine,bounds,polygon,preserveBBox) => {
     return engine === "overpass" ? polygonQL(polygon) : polygonSQL(polygon);
   }
   if (preserveBBox) return token;
-  const {south,north} = bounds;
-  const wrap = (value) => value === 180 ? value : wrapLongitude(value);
-  const west = wrap(bounds.west), east = wrap(bounds.east);
-  return [south,west,north,east].map(coord).join(",");
+  const box = normalizeBBox(bounds);
+  return [box.south,box.left,box.north,bboxRanges(box).at(-1)[1]].join(",");
 };
 const stripComments = (text) => text.replace(/"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g, (part) => part.startsWith("/") ? part.replace(/[^\n]/g, "") : part).replace(/^[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
 const variableDefinitions = /\{\{\s*([A-Za-z_][\w-]*)\s*=\s*([^{}]+?)\s*\}\}/g;
