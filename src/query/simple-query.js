@@ -20,7 +20,7 @@ const splitKey = (input) => {
   if (part && index < text.length && !/[=~]/.test(text[index])) throw Error("Texto inesperado después de la clave entrecomillada");
   const separator = index < 0 || index === text.length ? -1 : start + index;
   const key = part ? part.value : (index < 0 ? text : text.slice(0, index)).trim();
-  if (!key || !part && /[\s"]/u.test(key)) throw Error("Clave vacía o inválida: usa comillas dobles si contiene espacios o separadores");
+  if (!key || !part && key.includes('"')) throw Error("Clave vacía o inválida: usa comillas dobles para delimitar claves con separadores o comillas internas");
   return { key, operator: separator < 0 ? "" : input[separator], separator };
 };
 const parseSimpleQuery = (input) => {
