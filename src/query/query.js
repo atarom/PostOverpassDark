@@ -1,6 +1,6 @@
 import { searchAreaFilter } from "./simple-query.js";
 import { polygonQL, polygonSQL } from "../map/query-polygon.js";
-import { bboxBounds, visibleBBox } from "../map/query-bbox.js";
+import { bboxBounds, visibleBBox, normalizeBBox, bboxRanges, roundCoordinate as coord, wrapLongitude } from "../map/query-bbox.js";
 import { isQLeverTable, prepareQLever, resolveQLeverAreas } from "./qlever.js";
 const postpassSegments = (input) => {
   const parts = [];
@@ -51,16 +51,8 @@ const postpassSegments = (input) => {
   add(input.length, true);
   return parts;
 };
-const coord = (value) => Number(value.toFixed(7));
-const postpassBBox = ({west,south,east,north}) => {
-  if (![west,south,east,north].every(Number.isFinite) || east <= west || north <= south) throw Error("Extensión del mapa no válida");
-  const width = east-west;
-  const left = width >= 360 ? -180 : west >= -180 && west < 180 ? west : ((west+180)%360+360)%360-180;
-  const right = width >= 360 ? 180 : left+width;
-  return { left: coord(left), right: coord(right), south: coord(Math.max(-90,south)), north: coord(Math.min(90,north)), full: width >= 360 };
-};
 const splitPostpassBBox = (input,mask,box) => {
-  const array = `ARRAY[ST_MakeEnvelope(${box.left},${box.south},180,${box.north},4326),ST_MakeEnvelope(-180,${box.south},${coord(box.right-360)},${box.north},4326)]`;
+  const array = `ARRAY[${bboxRanges(box).map(([west, east]) => `ST_MakeEnvelope(${west},${box.south},${east},${box.north},4326)`).join(",")}]`;
   let output = "", offset = 0;
   const invalid = () => Error("BBox cruza el antimeridiano: usa la expresión geom && {{bbox}} con la columna de geometría a la izquierda");
   for (const match of mask.matchAll(/\{\{\s*bbox\s*\}\}/gi)) {
@@ -85,7 +77,7 @@ const spatialValue = (token,engine,bounds,polygon,preserveBBox) => {
   }
   if (preserveBBox) return token;
   const {south,north} = bounds;
-  const wrap = (value) => value < -180 || value > 180 ? ((value + 180) % 360 + 360) % 360 - 180 : value;
+  const wrap = (value) => value === 180 ? value : wrapLongitude(value);
   const west = wrap(bounds.west), east = wrap(bounds.east);
   return [south,west,north,east].map(coord).join(",");
 };
@@ -105,7 +97,7 @@ export const freezeSpatial = (input,engine,bounds,polygon = null,preserveBBox = 
     let parts = postpassSegments(input);
     let bbox = null;
     if (parts.some((part)=>part.code && /\{\{\s*bbox\s*\}\}/i.test(part.text))) {
-      const box = postpassBBox(bounds);
+      const box = normalizeBBox(bounds);
       if (box.right > 180) {
         const mask = parts.map((part)=>part.code ? part.text : /^(?:--|\/\*)/.test(part.text) ? part.text.replace(/[^\r\n]/g," ") : part.text.replace(/[\s\S]/g,"\0")).join("");
         parts = postpassSegments(splitPostpassBBox(input,mask,box));

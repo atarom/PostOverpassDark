@@ -1,7 +1,24 @@
 import { polygonBBox, drawnPolygon } from "./query-polygon.js";
+export const roundCoordinate = (value) => Number(value.toFixed(7));
+export const wrapLongitude = (value) => value >= -180 && value < 180 ? value : ((value + 180) % 360 + 360) % 360 - 180;
+const longitudeSpan = (west, east) => {
+  const width = east - west, full = width >= 360;
+  const left = full ? -180 : wrapLongitude(west);
+  return { left, right: full ? 180 : left + width, full };
+};
+export const normalizeBBox = ({ west, south, east, north }, message = "Extensión del mapa no válida") => {
+  if (![west, south, east, north].every(Number.isFinite) || east <= west || north <= south) throw Error(message);
+  const span = longitudeSpan(west, east);
+  let left = roundCoordinate(span.left), right = roundCoordinate(span.right);
+  const low = roundCoordinate(Math.max(-90, south)), high = roundCoordinate(Math.min(90, north));
+  if (left === 180) { left = -180; right = roundCoordinate(right - 360); }
+  if (right <= left || high <= low) throw Error(message);
+  return { left, right, south: low, north: high, full: span.full };
+};
+export const bboxRanges = ({ left, right }) => right <= 180 ? [[left, right]] : [[left, 180], [-180, roundCoordinate(right - 360)]];
 const validateBBox = (value) => {
   if (!Array.isArray(value) || value.length !== 4 || !value.every(Number.isFinite)) throw Error("BBox no válido");
-  const box = value.map((coordinate) => Number(coordinate.toFixed(7)));
+  const box = value.map(roundCoordinate);
   const [west, south, east, north] = box;
   if (west < -180 || east > 180 || south < -85.0511288 || north > 85.0511288 || west >= east || south >= north) throw Error("BBox no válido o cruza el antimeridiano");
   return box;
@@ -17,9 +34,8 @@ export const visibleBBox = (map, ol) => {
 const drawnBBox = (extent, projection, ol) => {
   const [west, south] = ol.proj.transform(extent.slice(0, 2), projection, "EPSG:4326");
   const [east, north] = ol.proj.transform(extent.slice(2, 4), projection, "EPSG:4326");
-  const left = ((west + 180) % 360 + 360) % 360 - 180;
-  const width = east - west;
-  return validateBBox([width >= 360 ? -180 : left, Math.max(-85.0511288, south), width >= 360 ? 180 : left + width, Math.min(85.0511288, north)]);
+  const { left, right } = longitudeSpan(west, east);
+  return validateBBox([left, Math.max(-85.0511288, south), right, Math.min(85.0511288, north)]);
 };
 export const createQueryBBox = ({ ol, map, control, beforeDraw, isBlocked = () => false }) => {
   const target = map.getTargetElement();

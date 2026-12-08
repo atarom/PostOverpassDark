@@ -1,4 +1,5 @@
 import { polygonSPARQL } from "../map/query-polygon.js";
+import { normalizeBBox, bboxRanges } from "../map/query-bbox.js";
 import { QLEVER_ENDPOINT } from "../core/servers.js";
 const GEO = "http://www.opengis.net/ont/geosparql#wktLiteral";
 const KEY_PREFIX = /^https?:\/\/(?:www\.|wiki\.)?openstreetmap\.org\/wiki\/Key:/;
@@ -118,20 +119,10 @@ export const requestQLever = async (url, body, signal, fetcher = fetch) => {
   return { status: response.status, statusText: response.statusText, contentType, text: raw };
 };
 const polygon = (west, south, east, north) => `(${west} ${south},${east} ${south},${east} ${north},${west} ${north},${west} ${south})`;
-export const bboxLiteral = (bounds) => {
-  const round = (value) => Number(value.toFixed(7));
-  const wrap = (lon) => ((lon + 180) % 360 + 360) % 360 - 180;
-  const { west, east } = bounds;
-  const south = round(Math.max(-90, Math.min(90, bounds.south)));
-  const north = round(Math.max(-90, Math.min(90, bounds.north)));
-  if (![west, east, south, north].every(Number.isFinite) || east <= west || north <= south) throw Error("QLever: extensión del mapa no válida.");
-  let shape;
-  if (east - west >= 360) shape = `POLYGON(${polygon(-180, south, 180, north)})`;
-  else {
-    const left = round(wrap(west));
-    const right = round(left + east - west);
-    shape = right <= 180 ? `POLYGON(${polygon(left, south, right, north)})` : `MULTIPOLYGON((${polygon(left, south, 180, north)}),(${polygon(-180, south, round(right - 360), north)}))`;
-  }
+export const bboxLiteral = (bounds, message = "QLever: extensión del mapa no válida.") => {
+  const box = normalizeBBox(bounds, message);
+  const rings = bboxRanges(box).map(([west, east]) => polygon(west, box.south, east, box.north));
+  const shape = rings.length === 1 ? `POLYGON(${rings[0]})` : `MULTIPOLYGON(${rings.map((ring) => `(${ring})`).join(",")})`;
   return `"${shape}"^^<${GEO}>`;
 };
 const sparqlTokens = /"""(?:\\[\s\S]|(?!""")[\s\S])*?"""|'''(?:\\[\s\S]|(?!''')[\s\S])*?'''|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|<[^<>\s"{}|^`\\]*>|#[^\r\n]*|(?:\n[ \t]*)?\{\{\s*pod:searchArea\s*\}\}|\{\{\s*(?:bbox|polygon)\s*\}\}|\{\{\s*geocodeArea\s*:\s*([^{}]+?)\s*\}\}/gi;

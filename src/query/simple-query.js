@@ -1,5 +1,6 @@
 import { polygonQL, polygonSQL, polygonSPARQL } from "../map/query-polygon.js";
 import { bboxLiteral } from "./qlever.js";
+import { normalizeBBox, bboxRanges } from "../map/query-bbox.js";
 const quoted = (text) => {
   let value = "";
   for (let i = 1; i < text.length; i++) {
@@ -40,17 +41,11 @@ const keyIri = (key) => `<https://www.openstreetmap.org/wiki/Key:${key.replace(/
 export const searchAreaFilter = (engine, bounds, polygon = null, world = false) => {
   if (world) return "";
   if (polygon) return engine === "overpass" ? `(${polygonQL(polygon)})` : engine === "postpass" ? `AND ST_Intersects(geom,${polygonSQL(polygon)})` : `FILTER(geof:sfIntersects(?geom,${polygonSPARQL(polygon)}))`;
-  const round = (n) => Number(n.toFixed(7));
-  const { west, east, south, north } = bounds;
-  if (![west, east, south, north].every(Number.isFinite) || east <= west || north <= south) throw Error("Extensión del mapa no válida");
-  if (engine === "qlever") return `FILTER(geof:sfIntersects(?geom,${bboxLiteral(bounds)}))`;
-  const low = round(Math.max(-90, south));
-  const high = round(Math.min(90, north));
-  const width = east - west;
-  const left = width >= 360 ? -180 : ((west + 180) % 360 + 360) % 360 - 180;
-  const right = width >= 360 ? 180 : left + width;
-  if (engine === "overpass") return `(${low},${round(left)},${high},${round(right > 180 ? right - 360 : right)})`;
-  const ranges = right <= 180 ? [[round(left), round(right)]] : [[round(left), 180], [-180, round(right - 360)]];
+  if (engine === "qlever") return `FILTER(geof:sfIntersects(?geom,${bboxLiteral(bounds, "Extensión del mapa no válida")}))`;
+  const box = normalizeBBox(bounds);
+  const { left, south: low, north: high } = box;
+  const ranges = bboxRanges(box);
+  if (engine === "overpass") return `(${low},${left},${high},${ranges.at(-1)[1]})`;
   const spatial = ranges.map(([w,e]) => `geom && ST_MakeEnvelope(${w},${low},${e},${high},4326)`).join(" OR ");
   return `AND ${ranges.length > 1 ? `(${spatial})` : spatial}`;
 };
