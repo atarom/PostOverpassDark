@@ -164,12 +164,12 @@ export const createEditor = ({ deps, queryNode, wrapMode, engine, defaults, onCh
       [t.special(t.variableName), "#66b3ff"],
       [t.constant(t.variableName), "#dbb579"],
       [t.standard(t.variableName), "#92c5ae"],
-      [t.operator, "#b9cabc"],
-      [t.bracket, "#b9cabc"],
+      [t.operator, "var(--tag-operator)"],
+      [t.bracket, "var(--tag-operator)"],
       [t.comment, "#859e8c"],
       [t.string, "#b5dc9f"],
-      [t.special(t.propertyName), "#ff79c6"],
-      [t.special(t.string), "#efc17e"],
+      [t.special(t.propertyName), "var(--tag-key)"],
+      [t.special(t.string), "var(--tag-value)"],
       [t.meta, "#bd93f9"]
     ].map(([tag, color]) => ({ tag, color }))
   );
