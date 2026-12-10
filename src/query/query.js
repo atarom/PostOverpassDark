@@ -2,6 +2,9 @@ import { searchAreaFilter } from "./simple-query.js";
 import { polygonQL, polygonSQL } from "../map/query-polygon.js";
 import { bboxBounds, visibleBBox, normalizeBBox, bboxRanges, roundCoordinate as coord } from "../map/query-bbox.js";
 import { isQLeverTable, prepareQLever, resolveQLeverAreas } from "./qlever.js";
+const variableDefinitions = /\{\{\s*([A-Za-z_][\w-]*)\s*=\s*([^{}]+?)\s*\}\}/g;
+const variableDefinitionAt = new RegExp(variableDefinitions.source,"y");
+const variableReferences = /\{\{\s*([A-Za-z_][\w-]*)\s*\}\}/g;
 const postpassSegments = (input) => {
   const parts = [];
   let start = 0;
@@ -13,6 +16,10 @@ const postpassSegments = (input) => {
   while (i < input.length) {
     const char = input[i];
     const next = input[i + 1];
+    if (char === "{" && next === "{") {
+      variableDefinitionAt.lastIndex = i;
+      if (variableDefinitionAt.test(input)) { i = variableDefinitionAt.lastIndex; continue; }
+    }
     const dollar = char === "$" ? input.slice(i).match(/^\$(?:[A-Za-z_][A-Za-z_0-9]*)?\$/)?.[0] : null;
     const kind = char === "'" || char === '"' ? "quote" : char === "-" && next === "-" ? "line" : char === "/" && next === "*" ? "block" : dollar ? "dollar" : "";
     if (!kind) { i++; continue; }
@@ -51,6 +58,21 @@ const postpassSegments = (input) => {
   add(input.length, true);
   return parts;
 };
+const expandPostpassVariables = (input,strict = false) => {
+  if (input.search(variableDefinitions) < 0) return input;
+  const vars = new Map();
+  const parts = postpassSegments(input);
+  for (const part of parts) {
+    if (!part.code) continue;
+    part.text = part.text.replace(variableDefinitions,(_,key,value) => {
+      if (/^(?:bbox|polygon)$/i.test(key)) {
+        if (strict) throw Error("Nombre de variable reservado: " + key);
+      } else vars.set(key,value.trim());
+      return "";
+    });
+  }
+  return parts.map((part) => !part.code && /^(?:--|\/\*)/.test(part.text) ? part.text : part.text.replace(variableReferences,(match,key) => vars.has(key) ? vars.get(key) : match)).join("");
+};
 const splitPostpassBBox = (input,mask,box) => {
   const array = `ARRAY[${bboxRanges(box).map(([west, east]) => `ST_MakeEnvelope(${west},${box.south},${east},${box.north},4326)`).join(",")}]`;
   let output = "", offset = 0;
@@ -80,7 +102,6 @@ const spatialValue = (token,engine,bounds,polygon,preserveBBox) => {
   return [box.south,box.left,box.north,bboxRanges(box).at(-1)[1]].join(",");
 };
 const stripComments = (text) => text.replace(/"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?$)|\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)/g, (part) => part.startsWith("/") ? part.replace(/[^\n]/g, "") : part).replace(/^[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
-const variableDefinitions = /\{\{\s*([A-Za-z_][\w-]*)\s*=\s*([^{}]+?)\s*\}\}/g;
 export const freezeSpatial = (input,engine,bounds,polygon = null,preserveBBox = false,world = false) => {
   const area = () => searchAreaFilter(engine,bounds,polygon,world);
   if (engine === "qlever") return prepareQLever(input,()=>bounds,()=>polygon,preserveBBox,area);
@@ -105,7 +126,7 @@ export const freezeSpatial = (input,engine,bounds,polygon = null,preserveBBox = 
   }
   return input.replace(/"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\/\/[^\n]*|\/\*[\s\S]*?\*\/|(?:\n[ \t]*)?\{\{\s*pod:searchArea\s*\}\}|\{\{\s*(?:bbox|polygon)\s*\}\}/gi,(token)=>token.trimStart().startsWith("{{") ? replace(token) : token);
 };
-export const isTextOnlyQuery = (input, engine) => engine === "qlever" ? isQLeverTable(input) : engine === "postpass" && postpassSegments(input).some((part) => part.code && /\{\{\s*data\s*:\s*sql\s*,[^{}]*\bgeojson\s*=\s*false\b[^{}]*\}\}/i.test(part.text));
+export const isTextOnlyQuery = (input, engine) => engine === "qlever" ? isQLeverTable(input) : engine === "postpass" && postpassSegments(expandPostpassVariables(input)).some((part) => part.code && /\{\{\s*data\s*:\s*sql\s*,[^{}]*\bgeojson\s*=\s*false\b[^{}]*\}\}/i.test(part.text));
 export const createQueryPreparer = ({ map, ol, storage, areaStoreKey, log, getCustomBBox = () => null, getPolygon = () => null, isWorld = () => false }) => {
   let areaCache = Object.create(null);
   try {
@@ -206,7 +227,7 @@ export const createQueryPreparer = ({ map, ol, storage, areaStoreKey, log, getCu
   const mapBounds = () => bboxBounds(getCustomBBox() ?? visibleBBox(map,ol));
   const prepOverpass = async (input, signal) => {
     const vars = new Map();
-    let text = stripComments(input).replace(variableDefinitions, (_, key, value) => (vars.set(key, value.trim()), "")).replace(/\{\{style:[\s\S]*?\}\}/gi, "").replace(/\{\{date:([^}]+)\}\}/gi, (_, spec) => turboDate(spec)).replace(/\{\{\s*([A-Za-z_][\w-]*)\s*\}\}/g, (match, key) => vars.has(key) ? vars.get(key) : match);
+    let text = stripComments(input).replace(variableDefinitions, (_, key, value) => (vars.set(key, value.trim()), "")).replace(/\{\{style:[\s\S]*?\}\}/gi, "").replace(/\{\{date:([^}]+)\}\}/gi, (_, spec) => turboDate(spec)).replace(variableReferences, (match, key) => vars.has(key) ? vars.get(key) : match);
     const bounds = mapBounds();
     const center = ol.proj.toLonLat(map.getView().getCenter());
     text = freezeSpatial(text,"overpass",bounds,getPolygon(),false,isWorld()).replaceAll("{{center}}", `${coord(center[1])},${coord(center[0])}`).replaceAll("{{zoom}}", String(map.getView().getZoom()));
@@ -215,7 +236,7 @@ export const createQueryPreparer = ({ map, ol, storage, areaStoreKey, log, getCu
   };
   const prepPostpass = async (input, signal) => {
     const bounds = mapBounds();
-    const parts = postpassSegments(freezeSpatial(input,"postpass",bounds,getPolygon(),false,isWorld()));
+    const parts = postpassSegments(freezeSpatial(expandPostpassVariables(input,true),"postpass",bounds,getPolygon(),false,isWorld()));
     for (const part of parts) {
       if (!part.code) continue;
       part.text = part.text.replace(/\{\{\s*data\s*:\s*sql(?:,[^{}]*)?\}\}\s*/gi, "");
