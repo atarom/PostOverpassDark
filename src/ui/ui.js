@@ -11,7 +11,42 @@ export const createUI = ({ map, status, dataOutput, dataView, overlay, overlayLo
   let originalGeoJSON = false;
   let qleverAgeTimer;
   loadStylesheet(new URL("./status-panel.css", import.meta.url).href);
-  const viewer = createDataViewer({ data, dataView, dataOutput, copyButton, getGeo: () => geoData, geoText: () => originalGeoJSON ? data.raw : null });
+  const statusPanel = $("statusPanel");
+  const statusTab = $("statusTabBtn");
+  const operationNode = $("statusOperation");
+  let operationSource = null;
+  const clearNotice = () => {
+    delete statusTab.dataset.operation;
+    statusTab.removeAttribute("aria-label");
+    statusTab.removeAttribute("title");
+  };
+  const clearOperation = () => {
+    operationSource = null;
+    operationNode.hidden = true;
+    operationNode.textContent = "";
+    operationNode.className = "status-operation";
+    clearNotice();
+  };
+  const operation = (source) => (text, error = false, pending = false) => {
+    if (!text) {
+      if (operationSource === source) clearOperation();
+      return;
+    }
+    operationSource = source;
+    const kind = error ? "err" : pending ? "pending" : "ok";
+    operationNode.className = `status-operation ${kind}`;
+    operationNode.hidden = false;
+    operationNode.textContent = `${source}: ${text}`;
+    if (statusPanel.classList.contains("on")) {
+      statusPanel.scrollTop = statusPanel.scrollHeight;
+      clearNotice();
+    } else {
+      statusTab.dataset.operation = kind;
+      statusTab.setAttribute("aria-label", `Estado: ${error ? "error" : pending ? "operación en curso" : "nuevo mensaje"}`);
+      statusTab.title = operationNode.textContent;
+    }
+  };
+  const viewer = createDataViewer({ data, dataView, dataOutput, copyButton, getGeo: () => geoData, geoText: () => originalGeoJSON ? data.raw : null, feedback: operation("Datos") });
   const log = (message) => {
     overlayLog.textContent += message + "\n";
     overlayLog.scrollTop = overlayLog.scrollHeight;
@@ -99,6 +134,7 @@ export const createUI = ({ map, status, dataOutput, dataView, overlay, overlayLo
     } else status.innerHTML = html;
     const qleverGeo = result && geoData?.qlever_properties?.endpoint === QLEVER_ENDPOINT;
     if (cls === "ok" && (qleverGeo || qleverTable)) showQLeverAge(result || status);
+    statusPanel.scrollTop = 0;
   };
   const show = () => viewer.show();
   const setResultData = (result, query = data.query) => {
@@ -118,9 +154,13 @@ export const createUI = ({ map, status, dataOutput, dataView, overlay, overlayLo
       button.tabIndex = on ? 0 : -1;
       $(`${item}Panel`).classList.toggle("on", on);
     }
+    if (name === "status" && statusTab.dataset.operation) {
+      statusPanel.scrollTop = statusPanel.scrollHeight;
+      clearNotice();
+    }
     if (name === "data") show();
     requestAnimationFrame(() => map.updateSize());
   };
   const copy = () => viewer.copy();
-  return { log, overlayClose, overlayOpen, overlayDone, setStatus, show, setResultData, tab, copy };
+  return { log, overlayClose, overlayOpen, overlayDone, setStatus, show, setResultData, tab, copy, operation, clearOperation };
 };

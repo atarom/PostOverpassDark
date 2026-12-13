@@ -22,16 +22,12 @@ const josmBatches = (ids, maxLength = URL_LIMIT) => {
   if (batch.length) batches.push(batch);
   return batches;
 };
-export const createJosmExporter = ({ container, sendButton, message, getIds }) => {
+export const createJosmExporter = ({ container, sendButton, notify, getIds }) => {
   let hasData = false;
   let active = null;
   let revision = 0;
   let working = false;
   const sync = () => { sendButton.disabled = working || !hasData; };
-  const notify = (value, error = false) => {
-    message.textContent = value;
-    message.classList.toggle("err", error);
-  };
   const reset = () => {
     revision++;
     active?.abort();
@@ -48,7 +44,6 @@ export const createJosmExporter = ({ container, sendButton, message, getIds }) =
   const setData = (loaded) => {
     reset();
     hasData = Boolean(loaded);
-    if (hasData) notify("IDs listos para exportar.");
     sync();
   };
   const checkResponse = async (response) => {
@@ -73,14 +68,14 @@ export const createJosmExporter = ({ container, sendButton, message, getIds }) =
     active = new AbortController();
     const signal = active.signal;
     try {
-      notify("Comprobando el control remoto de JOSM…");
+      notify("Comprobando el control remoto de JOSM…", false, true);
       const response = await checkResponse(await fetch(new URL("version", JOSM), { signal, cache: "no-store" }));
       const version = await response.json();
       if (version?.protocolversion?.major !== 1) throw Error("Versión incompatible del control remoto de JOSM");
       const batches = josmBatches(target);
       for (let index = 0; index < batches.length; index++) {
         if (current !== revision) return;
-        notify(`Enviando a JOSM ${index + 1}/${batches.length}…`);
+        notify(`Enviando a JOSM ${index + 1}/${batches.length}…`, false, true);
         await checkResponse(await fetch(josmUrl(batches[index], index === 0), { signal, cache: "no-store" }));
       }
       if (current === revision) notify(`${target.length} ${target.length === 1 ? "objeto solicitado" : "objetos solicitados"} a JOSM. JOSM los descargará desde la API OSM.`);

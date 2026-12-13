@@ -146,7 +146,6 @@
               </div>
           </div>
           <div id="presetPanel" class="preset-panel" role="region" aria-label="Ejemplos de consulta" hidden><div id="presetList" class="preset-list"></div></div>
-          <div id="josmMessage" class="josm-message" role="status" aria-live="polite"></div>
         </div>
         <div class="edit" data-query-mode="advanced">
           <div id="simpleQueryRow"><div id="simpleTypes" role="group" aria-label="Tipos de elemento de la consulta simple"><button type="button" data-type="n" aria-pressed="true" aria-label="Nodos" title="Nodos (node)">N</button><button type="button" data-type="w" aria-pressed="true" aria-label="Vías" title="Vías (way)">W</button><button type="button" data-type="r" aria-pressed="true" aria-label="Relaciones" title="Relaciones (relation)">R</button></div><div id="simpleQuery"></div></div>
@@ -204,6 +203,7 @@ out center;</textarea>
           class="tp on"
           role="tabpanel"
           aria-labelledby="statusTabBtn"
+          tabindex="0"
         >
           <div id="status" class="status">
             Pulsa
@@ -212,6 +212,7 @@ out center;</textarea>
             <strong>Ctrl+Intro</strong>
             para ejecutar la consulta.
           </div>
+          <div id="statusOperation" class="status-operation" role="status" aria-live="polite" aria-atomic="true" hidden></div>
         </section>
         <section
           id="dataPanel"

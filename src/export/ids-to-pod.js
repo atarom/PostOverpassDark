@@ -14,7 +14,7 @@ const buildIdsToPodQuery = ({ groups, count }) => {
   if (!count) return { query: "", count: 0 };
   return { query: `[out:json][timeout:180][maxsize:16Mi];\n(\n${lines.join("\n")}\n);\nout center;`, count };
 };
-export const createIdsToPod = ({ anchor, getIds, getPosition, receive }) => {
+export const createIdsToPod = ({ anchor, getIds, getPosition, receive, notify }) => {
   loadStylesheet(new URL("./ids-to-pod.css", import.meta.url).href);
   const button = document.createElement("button");
   button.id = "idsToPod";
@@ -24,15 +24,6 @@ export const createIdsToPod = ({ anchor, getIds, getPosition, receive }) => {
   button.title = "Abrir los IDs visibles o seleccionados en una nueva pestaña de POD";
   button.disabled = true;
   anchor.after(button);
-  const message = document.createElement("div");
-  message.className = "josm-message";
-  message.setAttribute("role", "status");
-  message.setAttribute("aria-live", "polite");
-  anchor.parentElement.after(message);
-  const notify = (text, error = false) => {
-    message.textContent = text;
-    message.classList.toggle("err", error);
-  };
   const pending = new Map();
   const targetToken = location.hash.match(TOKEN)?.[1];
   const progress = document.getElementById("idsToPodProgress");
@@ -124,7 +115,7 @@ export const createIdsToPod = ({ anchor, getIds, getPosition, receive }) => {
     const position = getPosition();
     const timeout = setTimeout(() => complete(token, "No se ha confirmado la transferencia. Comprueba la nueva pestaña.", true), 60000);
     pending.set(token, { tab, timeout, query: built.query, position, count: built.count });
-    notify(`Preparando ${built.count.toLocaleString("es-ES")} IDs en la nueva pestaña…`);
+    notify(`Preparando ${built.count.toLocaleString("es-ES")} IDs en la nueva pestaña…`, false, true);
   };
   return { setData: (value) => { button.disabled = !value; if (!value) notify(""); }, button };
 };

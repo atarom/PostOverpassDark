@@ -156,10 +156,6 @@ const initializeApp = (deps) => {
     const { longitude, latitude, zoom } = getPosition();
     return { query: query ?? (queryMode === "simple" ? simpleQuery(getActiveQuery(), editor.getEngine()) : sharedAdvancedQuery(getActiveQuery(), editor.getEngine())), longitude: ((longitude + 180) % 360 + 360) % 360 - 180, latitude, zoom, endpoint: endpoint.value, heatMode: renderMode.value === "heat", heat: mapController.getHeat(), autoRun };
   };
-  createShareDialog({ getState: shareState, resolveQuery: (signal) => {
-    const areaName = queryMode === "simple" ? getSimpleArea() : "";
-    return areaName ? namedSimpleQuery(getActiveQuery(), editor.getEngine(), areaName, signal).then((area) => area.query) : undefined;
-  } });
   let bookmarkRun = null;
   let bookmarkRevision = 0;
   let bookmarkTimer;
@@ -182,6 +178,10 @@ const initializeApp = (deps) => {
   for (const name of ["input", "change"]) $("heatCfg").addEventListener(name, () => updateBookmark());
   $("heatReset").addEventListener("click", () => updateBookmark());
   const ui = createUI({ map, status, dataOutput, dataView, overlay, overlayLog, copyButton });
+  createShareDialog({ getState: shareState, notify: ui.operation("Compartir"), resolveQuery: (signal) => {
+    const areaName = queryMode === "simple" ? getSimpleArea() : "";
+    return areaName ? namedSimpleQuery(getActiveQuery(), editor.getEngine(), areaName, signal).then((area) => area.query) : undefined;
+  } });
   const { showTab } = createLayout({ map, ol: deps.ol, storage, onTab: ui.tab });
   const showStatus = (...args) => { ui.setStatus(...args); showTab("status"); };
   map.on("pod:bboxerror", (event) => showStatus(`<strong>Zona de búsqueda no válida</strong><br>${esc(event.message)}`, "err"));
@@ -204,11 +204,12 @@ const initializeApp = (deps) => {
     }
     return collectOsmIds(filteredFeatures());
   };
-  resultsList = createResultsList({ container: $("analysisPanel").querySelector(".analysis-scroll"), controller: mapController, getIds: getExportIds });
-  const josm = createJosmExporter({ container: $("josmTools"), sendButton: $("josmSend"), message: $("josmMessage"), getIds: getExportIds });
+  resultsList = createResultsList({ container: $("analysisPanel").querySelector(".analysis-scroll"), controller: mapController, getIds: getExportIds, notify: ui.operation("IDs") });
+  const josm = createJosmExporter({ container: $("josmTools"), sendButton: $("josmSend"), notify: ui.operation("JOSM"), getIds: getExportIds });
   josm.setEngine(getEngine());
   const idsToPod = createIdsToPod({
     anchor: $("josmTools"),
+    notify: ui.operation("ToPOD"),
     getIds: getExportIds,
     getPosition,
     receive: (query, position) => {
@@ -448,6 +449,7 @@ const initializeApp = (deps) => {
       map.getView().cancelAnimations();
       mapController.clear();
       currentResult = null;
+      ui.clearOperation();
       idsToPod.setData(false);
       josm.reset();
       analysis.clear();

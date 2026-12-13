@@ -111,7 +111,14 @@ button:disabled, select:disabled, input:disabled { opacity: 0.55; cursor: not-al
 .tab.on { background: #192b22; color: var(--t); box-shadow: inset 0 -2px var(--a); }
 .tp { display: none; min-height: 0; overflow: hidden; }
 .tp.on { display: flex; flex-direction: column; flex: 0 0 var(--panel-height, 64px); }
-.status { flex: 1; min-height: 0; padding: 12px 14px; overflow: auto; color: var(--m); font-size: 13px; line-height: 1.4; }
+#statusPanel { overflow: auto; padding: 6px 14px; }
+.status { flex: none; min-width: 0; color: var(--m); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+.status-operation { flex: none; min-width: 0; margin-top: 4px; padding-top: 3px; border-top: 1px solid var(--b); color: var(--ok); font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
+.status-operation.pending { color: var(--m); }
+.status-operation.err { color: var(--d); }
+#statusTabBtn[data-operation]::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; vertical-align: middle; background: var(--ok); }
+#statusTabBtn[data-operation="pending"]::after { background: var(--m); }
+#statusTabBtn[data-operation="err"]::after { background: var(--d); }
 .status strong { color: var(--t); }
 .status.ok { color: var(--ok); }
 .status.err, .status.err strong { color: var(--d); }
@@ -231,9 +238,6 @@ button:disabled, select:disabled, input:disabled { opacity: 0.55; cursor: not-al
 .action-bar .josm-label { flex-basis: 56px; width: 56px; font-size: 11px; font-weight: 900; letter-spacing: .025em; }
 .josm-tools { flex: 0 0 56px; width: 56px; height: 44px; }
 .josm-tools[hidden] { display: none; }
-.josm-message { margin-top: 6px; font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
-.josm-message:empty { display: none; }
-.josm-message.err { color: #ff9289; }
 .action-bar .cfg-toggle { margin-left: 0; font: 25px/1 OpenMono, "Segoe UI Symbol", "Noto Sans Symbols 2", sans-serif; color: var(--m); }
 .action-bar .cfg-toggle span { position: relative; top: -2px; }
 .action-bar .preset-toggle { margin-left: auto; font-size: 11px; color: var(--m); }

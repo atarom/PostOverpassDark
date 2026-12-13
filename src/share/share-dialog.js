@@ -1,7 +1,7 @@
 import { $ } from "../core/utils.js";
 import { encodeShareDetailed, encodeShareContext, decodeShare, createShareComparison } from "./share.js";
 const MAX_LINK_LENGTH = 2 * 1024 * 1024;
-export const createShareDialog = ({ getState, resolveQuery }) => {
+export const createShareDialog = ({ getState, resolveQuery, notify }) => {
   const [shareDialog, shareAuto, shareUrl, shareCopy, shareMaxResult, shareMessage] = "shareDialog shareAuto shareUrl shareCopy shareMaxResult shareMessage".split(" ").map($);
   const comparison = createShareComparison((name) => selectShareMethod(name, true));
   const shareInfo = Object.fromEntries(["Endpoint", "Center", "Zoom", "Mode", "Heat", "Auto", "Query", "Method", "Bytes", "Direct", "Compressed", "Reason"].map((name) => [name, $("shareInfo" + name)]));
@@ -14,9 +14,10 @@ export const createShareDialog = ({ getState, resolveQuery }) => {
     maximumController = null;
     comparison.stopContext();
   };
-  const shareStatus = (value, error = false) => {
+  const shareStatus = (value, error = false, report = false) => {
     shareMessage.textContent = value;
     shareMessage.classList.toggle("err", error);
+    if (error || report) notify(value, error);
   };
   const setLinkStatus = (url) => shareStatus(`${url.length} caracteres${url.length > 4000 ? " · Enlace largo: algunas aplicaciones pueden recortarlo" : ""}`);
   const fmt = (value) => value.toLocaleString("es-ES");
@@ -147,12 +148,12 @@ export const createShareDialog = ({ getState, resolveQuery }) => {
     const revision = shareRevision;
     try {
       await navigator.clipboard.writeText(link);
-      if (revision === shareRevision && selectedLink === link) shareStatus("Enlace copiado al portapapeles");
+      if (revision === shareRevision && selectedLink === link) shareStatus("Enlace copiado al portapapeles", false, true);
     } catch {
       if (revision !== shareRevision || selectedLink !== link) return;
       shareUrl.focus();
       shareUrl.select();
-      shareStatus("Copia el enlace seleccionado manualmente");
+      shareStatus("Copia el enlace seleccionado manualmente", true);
     }
   };
 };

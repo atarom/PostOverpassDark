@@ -48,7 +48,7 @@ const formatIds = (groups, preset, domain = "www.openstreetmap.org") => {
   if (preset === "html") return lines((type, id) => `<a href="${url(type, id)}">${NAMES[type]}/${id}</a>`);
   throw Error("Preset de IDs no reconocido");
 };
-export const createIdsExporter = ({ getIds }) => {
+export const createIdsExporter = ({ getIds, report }) => {
   loadStylesheet(new URL("./ids-export.css", import.meta.url).href);
   const button = createNode("button", { type: "button", id: "exportIdsBtn", className: "action-button pod-ids-button", textContent: "IDs", title: "Exportar identificadores OSM" });
   button.setAttribute("aria-label", "Exportar identificadores OSM");
@@ -121,7 +121,11 @@ export const createIdsExporter = ({ getIds }) => {
   let cache = null;
   let busy = false;
   let revision = 0;
-  const notify = (text, error = false) => { message.textContent = text; message.classList.toggle("err", error); };
+  const notify = (text, error = false) => {
+    message.textContent = text;
+    message.classList.toggle("err", error);
+    if (text) report(text, error);
+  };
   const current = () => ({ preset: preset.select.value, domain: domain.select.value, ...Object.fromEntries(TYPES.map((type) => [type, checkboxes[type].checked])) });
   const persist = () => storage.setJSON(STORE, current());
   const syncButtons = () => { copy.disabled = download.disabled = busy || !cache?.count; };

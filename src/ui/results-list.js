@@ -36,7 +36,7 @@ const element = (tag, className = "", text = "", attributes = {}) => {
 };
 const icon = (content) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${content}</svg>`;
 const EMPTY_MESSAGE = "Ejecuta una consulta para ver sus elementos.";
-export const createResultsList = ({ container, controller, getIds }) => {
+export const createResultsList = ({ container, controller, getIds, notify }) => {
   const app = container.closest(".app");
   const mapbox = app.querySelector(".mapbox");
   loadStylesheet(new URL("./results-panel.css", import.meta.url).href);
@@ -135,7 +135,7 @@ export const createResultsList = ({ container, controller, getIds }) => {
   let first = -1;
   let last = -1;
   const getSelected = controller.getSelectedResultIndex;
-  const idsExporter = createIdsExporter({ getIds });
+  const idsExporter = createIdsExporter({ getIds, report: notify });
   const modeNames = { length: "Longitud", area: "Superficie", perimeter: "Perímetro", vertices: "Vértices", shape: "Forma" };
   const availableMetrics = () => [
     ...(opts.geometryEnabled && opts.geometryValues ? [{ key: "geometry", label: opts.geometryMode === "shape" ? { anomaly: "Forma · Anomalías", compactness: "Forma · Compacidad", irregularity: "Forma · Irregularidad" }[opts.geometryShapeType] || "Forma" : modeNames[opts.geometryMode] || "Geometría" }] : []),

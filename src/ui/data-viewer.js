@@ -4,7 +4,7 @@ loadStylesheet(new URL("./data-viewer.css", import.meta.url).href);
 const PAGE_SIZE = 51200;
 const FEATURES_PER_PAGE = 10;
 const yieldTask = () => new Promise((resolve) => setTimeout(resolve, 0));
-export const createDataViewer = ({ data, dataView, dataOutput, copyButton, getGeo, geoText }) => {
+export const createDataViewer = ({ data, dataView, dataOutput, copyButton, getGeo, geoText, feedback }) => {
   const tools = dataView.parentElement;
   tools.classList.add("pod-data-tools");
   const showButton = createNode("button", { type: "button", textContent: "Mostrar" });
@@ -22,10 +22,6 @@ export const createDataViewer = ({ data, dataView, dataOutput, copyButton, getGe
   const next = createNode("button", { type: "button", textContent: "Siguiente" });
   pager.append(previous, pagination, next);
   dataOutput.after(pager);
-  const message = createNode("div", { className: "pod-data-meta" });
-  message.setAttribute("role", "status");
-  message.hidden = true;
-  pager.after(message);
   const processing = createNode("div", { className: "ov pod-data-ov", hidden: true });
   const box = createNode("div", { className: "ot" });
   box.setAttribute("role", "status");
@@ -43,12 +39,7 @@ export const createDataViewer = ({ data, dataView, dataOutput, copyButton, getGe
   const geoFeatures = () => Array.isArray(getGeo()?.features) ? getGeo().features : [];
   const pages = (key) => key === "raw" ? Math.max(1, Math.ceil((data.raw || "").length / PAGE_SIZE)) : geoText() !== null ? Math.max(1, Math.ceil(geoText().length / PAGE_SIZE)) : Math.max(1, Math.ceil(geoFeatures().length / FEATURES_PER_PAGE));
   const available = (key) => key === "geojson" ? Boolean(getGeo()) : Boolean(data[key]);
-  const resetMessage = () => { message.hidden = true; message.textContent = ""; };
-  const feedback = (text, error = false) => {
-    message.textContent = text;
-    message.hidden = false;
-    message.style.color = error ? "var(--d)" : "var(--ok)";
-  };
+  const resetMessage = () => feedback("");
   const cancel = () => {
     if (active) {
       active.abort.abort();
@@ -189,7 +180,6 @@ export const createDataViewer = ({ data, dataView, dataOutput, copyButton, getGe
   };
   const show = () => {
     if (active) return;
-    resetMessage();
     display();
   };
   const togglePreview = () => {
@@ -213,6 +203,7 @@ export const createDataViewer = ({ data, dataView, dataOutput, copyButton, getGe
     if (!navigator.clipboard?.write && !navigator.clipboard?.writeText) throw Error("Portapapeles no disponible");
     const key = mode();
     if (!available(key)) return;
+    feedback("Preparando datos para copiar…", false, true);
     if (navigator.clipboard.write && typeof ClipboardItem !== "undefined") {
       const blob = blobFor(job, key).then((part) => new Blob([part], { type: "text/plain" }));
       await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
@@ -226,6 +217,7 @@ export const createDataViewer = ({ data, dataView, dataOutput, copyButton, getGe
   const download = () => run("Preparando archivo para descargar…", async (job) => {
     const key = mode();
     if (!available(key)) return;
+    feedback("Preparando archivo para descargar…", false, true);
     const blob = await blobFor(job, key);
     if (job.abort.signal.aborted) return;
     downloadBlob(blob, filename(key), 30000);
