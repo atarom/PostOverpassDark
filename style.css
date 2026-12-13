@@ -43,7 +43,15 @@ button:disabled, select:disabled, input:disabled { opacity: 0.55; cursor: not-al
 .heatcfg input[type="range"], .analysis-body input[type="range"] { width: 100%; height: 24px; margin: 0; accent-color: var(--a); cursor: pointer; }
 .edit { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; border-bottom: 1px solid var(--b); background: #0e1713; }
 #simpleQueryRow { display: flex; align-items: center; flex: none; min-width: 0; min-height: 31px; border-bottom: 1px solid var(--b); background: #0e1713; cursor: text; }
-#simpleQueryLabel { flex: none; padding: 0 7px; color: var(--a); font: 800 11px var(--sans); }
+#simpleTypes { display: flex; flex: none; margin: 0 3px 0 5px; }
+#simpleTypes button { width: 23px; height: 24px; padding: 0; border-radius: 0; background: var(--p3); color: var(--m); font: 800 11px var(--mono); }
+#simpleTypes button + button { margin-left: -1px; }
+#simpleTypes button:first-child { border-radius: 3px 0 0 3px; }
+#simpleTypes button:last-child { border-radius: 0 3px 3px 0; }
+#simpleTypes button[aria-pressed="true"] { position: relative; z-index: 1; background: #304e38; border-color: var(--b2); color: var(--ah); }
+#simpleTypes button:hover, #simpleTypes button:focus-visible { position: relative; z-index: 2; border-color: var(--a); }
+#simpleTypes button[aria-disabled="true"] { cursor: default; }
+#simpleTypes button:focus-visible { outline-offset: -2px; }
 #simpleQuery { flex: 1; min-width: 0; overflow: hidden; color: var(--t); font: 13px var(--mono); }
 #simpleQuery .cm-editor { height: 30px; min-height: 30px; }
 #simpleQuery .cm-scroller { overflow: auto hidden !important; }

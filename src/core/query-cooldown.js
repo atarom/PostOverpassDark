@@ -1,5 +1,5 @@
 import { loadStylesheet } from "./utils.js";
-export const createQueryCooldown = ({ editor, endpoint, map, ol, button, isBusy, getMode = () => "advanced", getCustomBBox = () => null, getPolygon = () => null, getArea = () => "" }) => {
+export const createQueryCooldown = ({ editor, endpoint, map, ol, button, isBusy, getMode = () => "advanced", getCustomBBox = () => null, getPolygon = () => null, getArea = () => "", getTypes = () => "nwr" }) => {
   const duration = 60000;
   let previous = "";
   let expires = 0;
@@ -20,7 +20,7 @@ export const createQueryCooldown = ({ editor, endpoint, map, ol, button, isBusy,
     const northeast = ol.proj.toLonLat([extent[2], extent[3]]);
     return [...southwest, ...northeast].map((value) => Number(value.toFixed(7)));
   };
-  const signature = (query = editor.getQuery(), server = endpoint.value, mode = getMode(), area = getArea()) => mode === "simple" && area ? JSON.stringify([query, server, mode, area.trim().replace(/\s+/g, " ").toLocaleLowerCase()]) : JSON.stringify([query, server, mode, Boolean(getCustomBBox()), getPolygon(), ...bounds()]);
+  const signature = (query = editor.getQuery(), server = endpoint.value, mode = getMode(), area = getArea(), types = getTypes()) => mode === "simple" && area ? JSON.stringify([query, server, mode, types, area.trim().replace(/\s+/g, " ").toLocaleLowerCase()]) : JSON.stringify([query, server, mode, mode === "simple" ? types : "", Boolean(getCustomBBox()), getPolygon(), ...bounds()]);
   const locked = () => Date.now() < expires && previous === signature();
   const sync = () => {
     clearTimeout(timer);
@@ -49,12 +49,12 @@ export const createQueryCooldown = ({ editor, endpoint, map, ol, button, isBusy,
     }
     button.setAttribute("aria-label", button.title);
   };
-  const start = (query, server, mode, area) => {
-    previous = signature(query, server, mode, area);
+  const start = (query, server, mode, area, types) => {
+    previous = signature(query, server, mode, area, types);
     expires = Date.now() + duration;
     sync();
   };
-  const rebaseAfterFit = (query, server, eligible, mode = getMode(), area = getArea()) => {
+  const rebaseAfterFit = (query, server, eligible, mode = getMode(), area = getArea(), types = getTypes()) => {
     if (!eligible || mode === "simple" && area || getCustomBBox() || !map.getView().getAnimating()) return;
     const target = map.getTargetElement();
     let interacted = false;
@@ -67,8 +67,8 @@ export const createQueryCooldown = ({ editor, endpoint, map, ol, button, isBusy,
       map.un("moveend", finish);
       target.removeEventListener("pointerdown", mark);
       target.removeEventListener("wheel", mark);
-      if (!interacted && !getCustomBBox() && Date.now() < expires && editor.getQuery() === query && endpoint.value === server && getMode() === mode && (mode !== "simple" || getArea() === area)) {
-        previous = signature(query, server, mode, area);
+      if (!interacted && !getCustomBBox() && Date.now() < expires && editor.getQuery() === query && endpoint.value === server && getMode() === mode && (mode !== "simple" || getArea() === area && getTypes() === types)) {
+        previous = signature(query, server, mode, area, types);
         sync();
       }
     };

@@ -49,17 +49,40 @@ export const searchAreaFilter = (engine, bounds, polygon = null, world = false) 
   const spatial = ranges.map(([w,e]) => `geom && ST_MakeEnvelope(${w},${low},${e},${high},4326)`).join(" OR ");
   return `AND ${ranges.length > 1 ? `(${spatial})` : spatial}`;
 };
-const formatSimpleQuery = (input, engine, spatial) => {
+const elementNames = { n: "node", w: "way", r: "relation" };
+const formatSimpleQuery = (input, engine, spatial, types) => {
+  if (!/^(?:n?w?r?)$/.test(types) || !types) throw Error("Selecciona al menos un tipo de elemento OSM");
+  const selected = [...types];
+  const restricted = types !== "nwr";
+  const typeFilter = restricted && engine === "qlever" ? `\n  FILTER(${selected.map((type) => `STRSTARTS(STR(?osm),"https://www.openstreetmap.org/${elementNames[type]}/")`).join(" || ")})` : "";
   const { key, operator, value } = parseSimpleQuery(input);
   const regex = operator === "~";
-  if (engine === "qlever") return `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>\nPREFIX geo: <http://www.opengis.net/ont/geosparql#>\nPREFIX geof: <http://www.opengis.net/def/function/geosparql/>\nSELECT DISTINCT ?osm ?geometry ?key ?value WHERE {\n  ?osm ${keyIri(key)} ${!operator || regex ? "?match" : literal(value)} .${regex ? `\n  FILTER(REGEX(STR(?match),${literal(value)}))` : ""}\n  ?osm geo:hasGeometry/geo:asWKT ?geom .${spatial ? `\n  ${spatial}` : ""}\n  BIND(geof:centroid(?geom) AS ?geometry)\n  ?osm ?key ?value .\n  FILTER(STRSTARTS(STR(?key),STR(osmkey:)))\n}`;
-  if (engine === "overpass") return `[out:json][timeout:60];\nnwr[${overpassLiteral(key)}${operator ? operator + overpassLiteral(value) : ""}]${spatial};\nout tags center;`;
+  if (engine === "qlever") return `PREFIX osmkey: <https://www.openstreetmap.org/wiki/Key:>\nPREFIX geo: <http://www.opengis.net/ont/geosparql#>\nPREFIX geof: <http://www.opengis.net/def/function/geosparql/>\nSELECT DISTINCT ?osm ?geometry ?key ?value WHERE {\n  ?osm ${keyIri(key)} ${!operator || regex ? "?match" : literal(value)} .${regex ? `\n  FILTER(REGEX(STR(?match),${literal(value)}))` : ""}${typeFilter}\n  ?osm geo:hasGeometry/geo:asWKT ?geom .${spatial ? `\n  ${spatial}` : ""}\n  BIND(geof:centroid(?geom) AS ?geometry)\n  ?osm ?key ?value .\n  FILTER(STRSTARTS(STR(?key),STR(osmkey:)))\n}`;
+  if (engine === "overpass") return `[out:json][timeout:60];\n${types.length === 1 ? types === "r" ? "rel" : elementNames[types] : types}[${overpassLiteral(key)}${operator ? operator + overpassLiteral(value) : ""}]${spatial};\nout tags center;`;
   if (engine !== "postpass") throw Error("Motor de consultas no disponible");
   const tag = !operator ? `tags ? ${sql(key)}` : regex ? `tags ? ${sql(key)}\nAND tags @? ${sql(`$.${literal(key)} ? (@ like_regex ${literal(value)})`)}::jsonpath` : `tags @> ${sql(JSON.stringify({ [key]: value }))}::jsonb`;
-  return `SELECT osm_id,osm_type,tags,ST_PointOnSurface(geom) AS geom\nFROM postpass_pointlinepolygon\nWHERE ${tag}${spatial ? `\n${spatial}` : ""}`;
+  return `SELECT osm_id,osm_type,tags,ST_PointOnSurface(geom) AS geom\nFROM postpass_pointlinepolygon\nWHERE ${tag}${restricted ? `\nAND osm_type IN (${selected.map((type) => `'${type.toUpperCase()}'`).join(",")})` : ""}${spatial ? `\n${spatial}` : ""}`;
 };
-export const buildSimpleQuery = (input, engine, bounds, polygon = null, world = false) => formatSimpleQuery(input,engine,searchAreaFilter(engine,bounds,polygon,world));
-export const buildSimpleTemplate = (input,engine) => formatSimpleQuery(input,engine,"{{pod:searchArea}}");
+export const buildSimpleQuery = (input, engine, bounds, polygon = null, world = false, types = "nwr") => formatSimpleQuery(input,engine,searchAreaFilter(engine,bounds,polygon,world),types);
+export const buildSimpleTemplate = (input,engine,types = "nwr") => formatSimpleQuery(input,engine,"{{pod:searchArea}}",types);
+export const createSimpleTypes = ({ parent, onChange, onActivate }) => {
+  const buttons = [...parent.querySelectorAll("button[data-type]")];
+  const getTypes = () => buttons.filter((button) => button.getAttribute("aria-pressed") === "true").map((button) => button.dataset.type).join("");
+  const sync = () => {
+    const types = getTypes();
+    for (const button of buttons) button.setAttribute("aria-disabled", String(types === button.dataset.type));
+  };
+  parent.addEventListener("focusin", onActivate);
+  for (const button of buttons) button.addEventListener("click", () => {
+    onActivate();
+    if (button.getAttribute("aria-disabled") === "true") return;
+    button.setAttribute("aria-pressed", String(button.getAttribute("aria-pressed") !== "true"));
+    sync();
+    onChange();
+  });
+  sync();
+  return getTypes;
+};
 export const createSimpleEditor = ({ deps, parent, onChange, onActivate }) => {
   const { EditorView, EditorState, ViewPlugin, Decoration, keymap, history, historyKeymap, defaultKeymap, placeholder, linter, drawSelection } = deps;
   const mark = (name) => Decoration.mark({ class: `pod-simple-${name}` });

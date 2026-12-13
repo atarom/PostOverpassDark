@@ -3,7 +3,7 @@ import { loadDependencies } from "./deps.js";
 import { createQueryCooldown } from "./query-cooldown.js";
 import { storage } from "./storage.js";
 import { createOverpassRequester } from "../query/overpass-de-request.js";
-import { createSimpleEditor, buildSimpleQuery, buildSimpleTemplate } from "../query/simple-query.js";
+import { createSimpleEditor, createSimpleTypes, buildSimpleQuery, buildSimpleTemplate } from "../query/simple-query.js";
 import { createSimpleAreaInput, applySimpleArea, createSimpleAreaOutline } from "../query/simple-area.js";
 import { QLEVER_PRESETS } from "../query/qlever-ui.js";
 import { createEditor } from "../query/editor.js";
@@ -105,14 +105,14 @@ const initializeApp = (deps) => {
   const simpleEvents = { onChange: () => cooldown?.sync(), onActivate: () => setQueryMode("simple") };
   const simpleEditor = createSimpleEditor({ deps, parent: $("simpleQuery"), ...simpleEvents });
   const simpleArea = createSimpleAreaInput({ parent: $("simpleQueryRow"), ...simpleEvents, onChange: () => { clearSearchOutline(); cooldown?.sync(); } });
+  const getSimpleTypes = createSimpleTypes({ parent: $("simpleTypes"), ...simpleEvents });
   const getSimpleArea = () => simpleArea.value.trim();
-  const namedSimpleQuery = async (text, engine, name, signal, log = () => {}, includeOutline = false) => {
-    const template = buildSimpleTemplate(text, engine);
+  const namedSimpleQuery = async (text, engine, name, signal, log = () => {}, includeOutline = false, types = getSimpleTypes()) => {
+    const template = buildSimpleTemplate(text, engine, types);
     const area = includeOutline ? await preparer.relationArea(name, signal, log) : { id: await preparer.relationId(name, signal, log) };
     return { query: applySimpleArea(template, engine, area.id), geometry: area.geometry };
   };
   const getActiveQuery = () => queryMode === "simple" ? simpleEditor.getQuery() : editor.getQuery();
-  $("simpleQueryLabel").addEventListener("click", () => { setQueryMode("simple"); simpleEditor.focus(); });
   for (const event of ["pointerdown", "focusin"]) queryNode.addEventListener(event, () => setQueryMode("advanced"));
   presetList.addEventListener("click", (event) => { if (event.target.closest(".preset-item")) setQueryMode("advanced"); }, true);
   renderPresets();
@@ -129,7 +129,7 @@ const initializeApp = (deps) => {
   searchOutline = createSimpleAreaOutline({ map, ol: deps.ol });
   const { get: getCustomBBox, getPolygon, isWorld } = mapController.bboxTool;
   const searchBounds = () => bboxBounds(getCustomBBox() ?? visibleBBox(map, deps.ol));
-  cooldown = createQueryCooldown({ editor: { getQuery: getActiveQuery }, endpoint, map, ol: deps.ol, button: runButton, isBusy: () => busy, getMode: () => queryMode, getCustomBBox, getPolygon, getArea: getSimpleArea });
+  cooldown = createQueryCooldown({ editor: { getQuery: getActiveQuery }, endpoint, map, ol: deps.ol, button: runButton, isBusy: () => busy, getMode: () => queryMode, getCustomBBox, getPolygon, getArea: getSimpleArea, getTypes: getSimpleTypes });
   cfgToggle.onclick = () => togglePanel(configMenu);
   document.addEventListener("pointerdown", (event) => {
     for (const item of panels) if (!item.panel.hidden && !item.panel.contains(event.target) && !item.toggle.contains(event.target)) setPanel(item);
@@ -142,7 +142,7 @@ const initializeApp = (deps) => {
     }
   });
   const sharedAdvancedQuery = (text, engine) => getCustomBBox() || /\{\{\s*pod:searchArea\s*\}\}/i.test(text) || engine === "postpass" && /\{\{\s*bbox\s*\}\}/i.test(text) ? freezeSpatial(text, engine, searchBounds(), getPolygon(), !getCustomBBox(), isWorld()) : text;
-  const simpleQuery = (text, engine) => buildSimpleQuery(text, engine, searchBounds(), getPolygon(), isWorld());
+  const simpleQuery = (text, engine, types = getSimpleTypes()) => buildSimpleQuery(text, engine, searchBounds(), getPolygon(), isWorld(), types);
   const getPosition = () => {
     const view = map.getView();
     const [longitude, latitude] = deps.ol.proj.toLonLat(view.getCenter());
@@ -397,6 +397,7 @@ const initializeApp = (deps) => {
     if (busy || cooldown.locked()) return;
     const runId = ++runSeq;
     const runMode = queryMode;
+    const runTypes = getSimpleTypes();
     const areaName = runMode === "simple" ? getSimpleArea() : "";
     const outlineRevision = areaRevision;
     const queryText = getActiveQuery();
@@ -412,10 +413,10 @@ const initializeApp = (deps) => {
     timer = null;
     ui.overlayOpen("Preparando consulta…");
     try {
-      const namedArea = areaName ? await namedSimpleQuery(queryText, engine, areaName, active.signal, ui.log, true) : null;
+      const namedArea = areaName ? await namedSimpleQuery(queryText, engine, areaName, active.signal, ui.log, true, runTypes) : null;
       const namedQuery = namedArea?.query ?? null;
-      const template = runMode === "simple" ? namedQuery ?? buildSimpleTemplate(queryText, engine) : null;
-      const sharedQuery = runMode === "simple" ? namedQuery ?? simpleQuery(queryText, engine) : sharedAdvancedQuery(queryText, engine);
+      const template = runMode === "simple" ? namedQuery ?? buildSimpleTemplate(queryText, engine, runTypes) : null;
+      const sharedQuery = runMode === "simple" ? namedQuery ?? simpleQuery(queryText, engine, runTypes) : sharedAdvancedQuery(queryText, engine);
       const query = normalizeIdLists(runMode === "simple" ? sharedQuery : await preparer.prep(queryText, active.signal, engine), engine);
       if (runId !== runSeq) return;
       active.signal.throwIfAborted();
@@ -432,7 +433,7 @@ const initializeApp = (deps) => {
       if (textOnly) body.set("options[geojson]", "false");
       bookmarkRun = { query: sharedQuery, endpoint: url };
       updateBookmark(0);
-      cooldown.start(queryText, url, runMode, areaName);
+      cooldown.start(queryText, url, runMode, areaName, runTypes);
       const response = await overpassRequester.read(url, body, active.signal);
       if (runId !== runSeq) return;
       active.signal.throwIfAborted();
@@ -459,7 +460,7 @@ const initializeApp = (deps) => {
       const rebase = cooldown.locked();
       geoResult(result, start);
       if (namedArea && outlineRevision === areaRevision && !result.geo.features.length) searchOutline.fit();
-      cooldown.rebaseAfterFit(queryText, url, rebase, runMode, areaName);
+      cooldown.rebaseAfterFit(queryText, url, rebase, runMode, areaName, runTypes);
     } catch (error) {
       if (runId !== runSeq) return;
       ui.overlayClose();
@@ -518,7 +519,7 @@ const initializeApp = (deps) => {
       dismissOverlay();
       return;
     }
-    if ((event.ctrlKey || event.metaKey || $("simpleQueryRow").contains(event.target)) && event.key === "Enter" && !event.isComposing && !document.querySelector("dialog[open]")) {
+    if ((event.ctrlKey || event.metaKey || ($("simpleQueryRow").contains(event.target) && !$("simpleTypes").contains(event.target))) && event.key === "Enter" && !event.isComposing && !document.querySelector("dialog[open]")) {
       event.preventDefault();
       event.stopPropagation();
       run();
