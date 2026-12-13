@@ -52,6 +52,7 @@ export const createLayout = ({ map, ol, storage, onTab }) => {
   const side = document.querySelector(".side");
   const headerPanel = document.querySelector(".pan");
   const tabStrip = document.querySelector(".tabs");
+  const statusPanel = $("statusPanel");
   const panelDefaults = { status: 64, data: 250, analysis: 390 };
   const panelStoreKey = "postoverpassdark:panel-heights";
   let panelHeights;
@@ -64,24 +65,31 @@ export const createLayout = ({ map, ol, storage, onTab }) => {
   let activePanel = "status";
   const mobilePanels = () => matchMedia("(max-width: 850px)").matches;
   const panelBounds = () => {
-    const minEditor = Math.min(120, Math.max(60, Math.round(side.clientHeight * 0.22)));
+    const minEditor = mobilePanels() ? (innerHeight <= 600 ? 60 : 70) : Math.min(120, Math.max(60, Math.round(side.clientHeight * 0.22)));
     const available = Math.floor(side.clientHeight - headerPanel.offsetHeight - tabStrip.offsetHeight - panelResize.offsetHeight - minEditor);
     const minimum = activePanel === "status" ? 64 : 80;
     const max = Math.max(0, available);
     return { min: Math.min(minimum, max), max };
   };
+  const syncPanelRange = () => {
+    if (mobilePanels()) return;
+    const { min, max } = panelBounds();
+    const height = activePanel === "status" && statusPanel.classList.contains("on") ? statusPanel.offsetHeight : Math.round(Math.max(min, Math.min(max, panelHeights[activePanel])));
+    setRange(panelResize, min, max, height);
+    panelResize.setAttribute("aria-valuetext", `${height} píxeles: ${activePanel === "analysis" ? "Análisis" : activePanel === "data" ? "Datos" : "Estado"}`);
+  };
   const syncPanelHeight = () => {
+    const { min, max } = panelBounds();
+    side.style.setProperty("--status-alert-limit", `${Math.max(0, Math.min(max, Math.floor(side.clientHeight * 0.4)))}px`);
     if (mobilePanels()) {
       side.style.removeProperty("--panel-height");
       panelResize.tabIndex = -1;
       return;
     }
     panelResize.tabIndex = 0;
-    const { min, max } = panelBounds();
     const height = Math.round(Math.max(min, Math.min(max, panelHeights[activePanel])));
     side.style.setProperty("--panel-height", `${height}px`);
-    setRange(panelResize, min, max, height);
-    panelResize.setAttribute("aria-valuetext", `${height} píxeles: ${activePanel === "analysis" ? "Análisis" : activePanel === "data" ? "Datos" : "Estado"}`);
+    syncPanelRange();
   };
   const savePanelHeight = () => storage.setItem(panelStoreKey, JSON.stringify(panelHeights));
   const movePanel = (height) => {
@@ -99,11 +107,13 @@ export const createLayout = ({ map, ol, storage, onTab }) => {
   });
   const showTab = (name) => {
     activePanel = name;
-    syncPanelHeight();
     onTab(name);
+    syncPanelHeight();
   };
   syncPanelHeight();
   new ResizeObserver(syncPanelHeight).observe(headerPanel);
+  new ResizeObserver(() => { syncPanelHeight(); map.updateSize(); }).observe(side);
+  new ResizeObserver(() => { if (activePanel === "status") syncPanelRange(); }).observe(statusPanel);
   const tabNames = ["status", "data", "analysis"];
   tabNames.forEach((name) => {
     $(`${name}TabBtn`).onclick = () => showTab(name);

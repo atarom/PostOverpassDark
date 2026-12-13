@@ -15,16 +15,20 @@ export const createUI = ({ map, status, dataOutput, dataView, overlay, overlayLo
   const statusTab = $("statusTabBtn");
   const operationNode = $("statusOperation");
   let operationSource = null;
+  const hasAlert = () => status.matches(".err, .warn") || operationNode.matches(".err, .warn");
+  const scrollStatus = () => { statusPanel.scrollTop = hasAlert() ? 0 : statusPanel.scrollHeight; };
   const clearNotice = () => {
     delete statusTab.dataset.operation;
     statusTab.removeAttribute("aria-label");
     statusTab.removeAttribute("title");
   };
   const clearOperation = () => {
+    const wasAlert = hasAlert();
     operationSource = null;
     operationNode.hidden = true;
     operationNode.textContent = "";
     operationNode.className = "status-operation";
+    if (wasAlert) statusPanel.scrollTop = 0;
     clearNotice();
   };
   const operation = (source) => (text, error = false, pending = false) => {
@@ -38,7 +42,7 @@ export const createUI = ({ map, status, dataOutput, dataView, overlay, overlayLo
     operationNode.hidden = false;
     operationNode.textContent = `${source}: ${text}`;
     if (statusPanel.classList.contains("on")) {
-      statusPanel.scrollTop = statusPanel.scrollHeight;
+      scrollStatus();
       clearNotice();
     } else {
       statusTab.dataset.operation = kind;
@@ -154,8 +158,8 @@ export const createUI = ({ map, status, dataOutput, dataView, overlay, overlayLo
       button.tabIndex = on ? 0 : -1;
       $(`${item}Panel`).classList.toggle("on", on);
     }
-    if (name === "status" && statusTab.dataset.operation) {
-      statusPanel.scrollTop = statusPanel.scrollHeight;
+    if (name === "status" && (statusTab.dataset.operation || hasAlert())) {
+      scrollStatus();
       clearNotice();
     }
     if (name === "data") show();
