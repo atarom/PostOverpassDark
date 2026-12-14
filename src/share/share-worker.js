@@ -20,7 +20,7 @@ self.onmessage = async ({ data }) => {
       try { await consider(encodeQleverIds(data.data, data.query)); } catch {}
     }
     try {
-      const bytes = await encodeText(data.data, data.engine, 5, best?.length);
+      const bytes = await encodeText(data.data, data.engine, 5, best?.length, data.query);
       if (bytes) best = bytes;
     } catch (error) { if (!best) throw error; }
     if (!best) throw Error("No se pudo comprimir con POD-Context");
