@@ -42,7 +42,7 @@ button:disabled, select:disabled, input:disabled { opacity: 0.55; cursor: not-al
 .heatcfg output { color: var(--a); font-family: var(--mono); font-weight: 800; text-transform: none; }
 .heatcfg input[type="range"], .analysis-body input[type="range"] { width: 100%; height: 24px; margin: 0; accent-color: var(--a); cursor: pointer; }
 .edit { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; border-bottom: 1px solid var(--b); background: #0e1713; }
-#simpleQueryRow { display: flex; align-items: center; flex: none; min-width: 0; min-height: 31px; border-bottom: 1px solid var(--b); background: #0e1713; cursor: text; }
+#simpleQueryRow { display: grid; grid-template-columns: auto minmax(0,1fr) auto; grid-template-rows: 31px 31px; align-items: center; flex: none; min-width: 0; border-bottom: 1px solid var(--b); background: #0e1713; cursor: text; }
 #simpleTypes { display: flex; flex: none; margin: 0 3px 0 5px; }
 #simpleTypes button { width: 23px; height: 24px; padding: 0; border-radius: 0; background: var(--p3); color: var(--m); font: 800 11px var(--mono); }
 #simpleTypes button + button { margin-left: -1px; }
@@ -52,7 +52,7 @@ button:disabled, select:disabled, input:disabled { opacity: 0.55; cursor: not-al
 #simpleTypes button:hover, #simpleTypes button:focus-visible { position: relative; z-index: 2; border-color: var(--a); }
 #simpleTypes button[aria-disabled="true"] { cursor: default; }
 #simpleTypes button:focus-visible { outline-offset: -2px; }
-#simpleQuery { flex: 1; min-width: 0; overflow: hidden; color: var(--t); font: 13px var(--mono); }
+#simpleQuery { grid-column: 1/-1; min-width: 0; overflow: hidden; border-top: 1px solid var(--b); color: var(--t); font: 13px var(--mono); }
 #simpleQuery .cm-editor { height: 30px; min-height: 30px; }
 #simpleQuery .cm-scroller { overflow: auto hidden !important; }
 #simpleQuery .cm-content { white-space: pre; padding: 7px 0; }
@@ -61,7 +61,7 @@ button:disabled, select:disabled, input:disabled { opacity: 0.55; cursor: not-al
 .pod-simple-key { color: var(--tag-key); }
 .pod-simple-operator { color: var(--tag-operator); }
 .pod-simple-value { color: var(--tag-value); }
-.edit[data-query-mode="advanced"] #simpleQueryRow, .edit[data-query-mode="simple"] #query { opacity: .45; }
+.edit[data-query-mode="advanced"] :is(#simpleTypes, #simpleArea, #simpleQuery), .edit[data-query-mode="simple"] #query { opacity: .45; }
 .edit[data-query-mode="simple"] #simpleQueryRow { box-shadow: inset 3px 0 var(--a); border-bottom-color: var(--a); }
 #query { flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: var(--editor-bg); color: #d7e6d9; font: 13px var(--mono); }
 .cm-editor { height: 100%; }
@@ -290,7 +290,7 @@ button:disabled, select:disabled, input:disabled { opacity: 0.55; cursor: not-al
   .side { height: auto; border: 0; border-bottom: 1px solid var(--b); }
   .app:has(#analysisPanel.on), .app:not(.pod-sidebar-hidden):has(#statusPanel.on :is(.status.err,.status.warn,.status-operation.err,.status-operation.warn)) { grid-template-rows: minmax(0, 62%) minmax(0, 38%); }
   .pan { padding: 8px 10px; }
-  .edit { min-height: 70px; }
+  .edit { min-height: 102px; }
   #dataPanel.on, #analysisPanel.on { flex-basis: min(160px, 35dvh); }
   .analysis-values { min-height: 64px; }
   .pod-ol-popup { min-width: min(280px, 88vw); max-width: 88vw; }
@@ -303,7 +303,7 @@ button:disabled, select:disabled, input:disabled { opacity: 0.55; cursor: not-al
 @media (max-height: 600px) {
   .pan { padding: 7px 10px; }
   .tab { padding: 7px 4px; }
-  .edit { min-height: 60px; }
+  .edit { min-height: 92px; }
   .analysis-head { margin-bottom: 6px; }
 }
 @media (max-width: 850px) and (max-height: 600px) {

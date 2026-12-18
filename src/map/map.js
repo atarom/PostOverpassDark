@@ -77,7 +77,7 @@ const collectPopupHits = (source, coordinate, resolution, isMatch, preferred) =>
   if (preferredIndex != null) hits.set(preferredIndex, -1);
   return [...hits].sort((a, b) => a[1] - b[1] || b[0] - a[0]).map(([index]) => index);
 };
-export const createMapController = ({ ol, storage, heatStoreKey, renderMode, heatElements }) => {
+export const createMapController = ({ ol, storage, heatStoreKey, renderMode, heatElements, queryAreaControls }) => {
   const { config, radius, intensity, opacity, weight, palette, radiusValue, intensityValue, opacityValue, weightValue, reset } = heatElements;
   const { Map: OlMap, View, Feature, Overlay, format: { GeoJSON }, geom: { Point }, layer: { Tile, WebGLVector, Heatmap }, source: { OSM, Vector }, proj: { fromLonLat } } = ol;
   const valid = (value, min, max, fallback) => Number.isFinite(+value) && +value >= min && +value <= max ? +value : fallback;
@@ -709,7 +709,7 @@ export const createMapController = ({ ol, storage, heatStoreKey, renderMode, hea
     notifySpatialChange();
   });
   areaControls();
-  const bboxTool = createQueryBBox({ ol, map, control: zoomControl, isBlocked: () => measuring || circleDrawing || areaDrawing, beforeDraw: () => { if (measuring) setMeasuring(false); if (circleDrawing) setCircleDrawing(false); if (areaDrawing) setAreaDrawing(false); closePopup(); } });
+  const bboxTool = createQueryBBox({ ol, map, control: queryAreaControls, isBlocked: () => measuring || circleDrawing || areaDrawing, beforeDraw: () => { if (measuring) setMeasuring(false); if (circleDrawing) setCircleDrawing(false); if (areaDrawing) setAreaDrawing(false); closePopup(); } });
   measurementTools.append(measureButton, circleButton, clearMeasuresButton, clearCirclesButton);
   filterTools.append(areaButton, clearAreaButton);
   const resetRenderState = (shared) => {

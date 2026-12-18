@@ -60,6 +60,8 @@ export const createQueryBBox = ({ ol, map, control, beforeDraw, isBlocked = () =
   const rect = ([w,s,e,n]) => [[w,s],[e,s],[e,n],[w,n]];
   const closed = (ring) => [...ring,ring[0]];
   const activeKind = () => world ? "world" : polygon ? "polygon" : box ? "bbox" : null;
+  const hasSelection = () => Boolean(drawing || activeKind());
+  let selected = false;
   const refresh = () => {
     for (const [kind,button] of Object.entries(buttons)) {
       const active = activeKind() === kind;
@@ -71,14 +73,23 @@ export const createQueryBBox = ({ ol, map, control, beforeDraw, isBlocked = () =
       button.setAttribute("aria-label",button.title);
     }
     target.classList.toggle("pod-bbox-drawing",Boolean(drawing));
+    const nextSelected = hasSelection();
+    if (selected !== nextSelected) {
+      selected = nextSelected;
+      map.dispatchEvent("pod:bboxselectionchange");
+    }
   };
-  const cancel = () => {
+  const cancelDrawing = () => {
     if (!drawing) return;
     const interaction = drag;
     drawing = null;
     drag = null;
     interaction?.abortDrawing?.();
     if (interaction) map.removeInteraction(interaction);
+  };
+  const cancel = () => {
+    if (!drawing) return;
+    cancelDrawing();
     refresh();
   };
   const paint = () => {
@@ -93,7 +104,7 @@ export const createQueryBBox = ({ ol, map, control, beforeDraw, isBlocked = () =
     refresh();
   };
   const commit = (nextBox,nextPolygon,nextWorld = false) => {
-    cancel();
+    cancelDrawing();
     box = nextBox;
     polygon = nextPolygon;
     world = nextWorld;
@@ -182,5 +193,5 @@ export const createQueryBBox = ({ ol, map, control, beforeDraw, isBlocked = () =
   });
   document.addEventListener("keydown", (event) => { if (drawing && event.key === "Escape") { const button = buttons[drawing]; cancel(); button.focus(); } });
   refresh();
-  return { get: () => world ? [-180,-90,180,90] : polygon ? polygonBBox(polygon) : box?.slice() ?? null, isWorld: () => world, getPolygon: () => polygon?.map((p)=>p.slice()) ?? null, clear: () => commit(null,null), cancel, isDrawing: () => Boolean(drawing), isEditing: () => Boolean(editing), cursorAt: (event) => allowed() && feature && (feature.getGeometry().intersectsCoordinate(event.coordinate) || nearEdge(event)) ? "grab" : "" };
+  return { get: () => world ? [-180,-90,180,90] : polygon ? polygonBBox(polygon) : box?.slice() ?? null, isWorld: () => world, hasSelection, getPolygon: () => polygon?.map((p)=>p.slice()) ?? null, clear: () => commit(null,null), cancel, isDrawing: () => Boolean(drawing), isEditing: () => Boolean(editing), cursorAt: (event) => allowed() && feature && (feature.getGeometry().intersectsCoordinate(event.coordinate) || nearEdge(event)) ? "grab" : "" };
 };

@@ -104,9 +104,10 @@ const initializeApp = (deps) => {
   editor = createEditor({ deps, queryNode, wrapMode: wrap, engine: getEngine(), defaults, onChange: () => { syncPreset(); cooldown?.sync(); } });
   const simpleEvents = { onChange: () => cooldown?.sync(), onActivate: () => setQueryMode("simple") };
   const simpleEditor = createSimpleEditor({ deps, parent: $("simpleQuery"), ...simpleEvents });
-  const simpleArea = createSimpleAreaInput({ parent: $("simpleQueryRow"), ...simpleEvents, onChange: () => { clearSearchOutline(); cooldown?.sync(); } });
+  const simpleArea = createSimpleAreaInput({ parent: $("simpleQueryRow"), ...simpleEvents, onChange: () => { if (bboxTool.hasSelection()) bboxTool.clear(); else { clearSearchOutline(); cooldown?.sync(); } } });
+  $("simpleQueryRow").insertBefore(simpleArea, $("queryAreaControls"));
   const getSimpleTypes = createSimpleTypes({ parent: $("simpleTypes"), ...simpleEvents });
-  const getSimpleArea = () => simpleArea.value.trim();
+  const getSimpleArea = () => bboxTool.hasSelection() ? "" : simpleArea.value.trim();
   const namedSimpleQuery = async (text, engine, name, signal, log = () => {}, includeOutline = false, types = getSimpleTypes()) => {
     const template = buildSimpleTemplate(text, engine, types);
     const area = includeOutline ? await preparer.relationArea(name, signal, log) : { id: await preparer.relationId(name, signal, log) };
@@ -124,10 +125,12 @@ const initializeApp = (deps) => {
   const groupNodes = (names, prefix = "") => Object.fromEntries(names.split(" ").map((name) => [name, $(prefix ? prefix + name[0].toUpperCase() + name.slice(1) : name)]));
   const heatElements = { ...groupNodes("radius intensity opacity weight palette reset", "heat"), config: $("heatCfg") };
   for (const key of ["radius", "intensity", "opacity", "weight"]) heatElements[key + "Value"] = $("heat" + key[0].toUpperCase() + key.slice(1) + "Val");
-  const mapController = createMapController({ ol: deps.ol, storage, heatStoreKey: STORE.heat, renderMode, heatElements });
+  const mapController = createMapController({ ol: deps.ol, storage, heatStoreKey: STORE.heat, renderMode, heatElements, queryAreaControls: $("queryAreaControls") });
   const map = mapController.map;
   searchOutline = createSimpleAreaOutline({ map, ol: deps.ol });
-  const { get: getCustomBBox, getPolygon, isWorld } = mapController.bboxTool;
+  const bboxTool = mapController.bboxTool;
+  const { get: getCustomBBox, getPolygon, isWorld } = bboxTool;
+  const areaTitle = simpleArea.title;
   const searchBounds = () => bboxBounds(getCustomBBox() ?? visibleBBox(map, deps.ol));
   cooldown = createQueryCooldown({ editor: { getQuery: getActiveQuery }, endpoint, map, ol: deps.ol, button: runButton, isBusy: () => busy, getMode: () => queryMode, getCustomBBox, getPolygon, getArea: getSimpleArea, getTypes: getSimpleTypes });
   cfgToggle.onclick = () => togglePanel(configMenu);
@@ -175,6 +178,15 @@ const initializeApp = (deps) => {
   };
   map.on("moveend", () => updateBookmark(0));
   map.on("pod:bboxchange", () => { cooldown.sync(); updateBookmark(0); });
+  map.on("pod:bboxselectionchange", () => {
+    const selected = bboxTool.hasSelection();
+    simpleArea.toggleAttribute("data-spatial-override", selected);
+    simpleArea.title = selected ? "Zona ignorada mientras BBox, Poly o ALL esté seleccionado. Edita el texto para volver a usar Nominatim." : areaTitle;
+    if (selected) simpleArea.setAttribute("aria-description", simpleArea.title);
+    else simpleArea.removeAttribute("aria-description");
+    clearSearchOutline();
+    cooldown.sync();
+  });
   for (const name of ["input", "change"]) $("heatCfg").addEventListener(name, () => updateBookmark());
   $("heatReset").addEventListener("click", () => updateBookmark());
   const ui = createUI({ map, status, dataOutput, dataView, overlay, overlayLog, copyButton });
@@ -521,7 +533,7 @@ const initializeApp = (deps) => {
       dismissOverlay();
       return;
     }
-    if ((event.ctrlKey || event.metaKey || ($("simpleQueryRow").contains(event.target) && !$("simpleTypes").contains(event.target))) && event.key === "Enter" && !event.isComposing && !document.querySelector("dialog[open]")) {
+    if ((event.ctrlKey || event.metaKey || ($("simpleQueryRow").contains(event.target) && !$("simpleTypes").contains(event.target) && !$("queryAreaControls").contains(event.target))) && event.key === "Enter" && !event.isComposing && !document.querySelector("dialog[open]")) {
       event.preventDefault();
       event.stopPropagation();
       run();

@@ -65,7 +65,7 @@ export const createLayout = ({ map, ol, storage, onTab }) => {
   let activePanel = "status";
   const mobilePanels = () => matchMedia("(max-width: 850px)").matches;
   const panelBounds = () => {
-    const minEditor = mobilePanels() ? (innerHeight <= 600 ? 60 : 70) : Math.min(120, Math.max(60, Math.round(side.clientHeight * 0.22)));
+    const minEditor = mobilePanels() ? (innerHeight <= 600 ? 92 : 102) : 32 + Math.min(120, Math.max(60, Math.round(side.clientHeight * 0.22)));
     const available = Math.floor(side.clientHeight - headerPanel.offsetHeight - tabStrip.offsetHeight - panelResize.offsetHeight - minEditor);
     const minimum = activePanel === "status" ? 64 : 80;
     const max = Math.max(0, available);
