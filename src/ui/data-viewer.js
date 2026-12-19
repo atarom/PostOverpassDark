@@ -35,7 +35,8 @@ export const createDataViewer = ({ data, dataView, dataOutput, copyButton, getGe
   const disableControls = (disabled) => { for (const node of controls) node.disabled = disabled; };
   let active = null;
   const views = { raw: { shown: false, page: 0, content: "" }, geojson: { shown: false, page: 0, content: "" } };
-  const mode = () => dataView.value;
+  const viewButtons = [...dataView.querySelectorAll("button[value]")];
+  const mode = () => viewButtons.find((button) => button.getAttribute("aria-pressed") === "true").value;
   const geoFeatures = () => Array.isArray(getGeo()?.features) ? getGeo().features : [];
   const pages = (key) => key === "raw" ? Math.max(1, Math.ceil((data.raw || "").length / PAGE_SIZE)) : geoText() !== null ? Math.max(1, Math.ceil(geoText().length / PAGE_SIZE)) : Math.max(1, Math.ceil(geoFeatures().length / FEATURES_PER_PAGE));
   const available = (key) => key === "geojson" ? Boolean(getGeo()) : Boolean(data[key]);
@@ -228,11 +229,17 @@ export const createDataViewer = ({ data, dataView, dataOutput, copyButton, getGe
     for (const key of Object.keys(views)) views[key] = { shown: false, page: 0, content: "" };
     resetMessage();
   };
+  const selectMode = (key) => {
+    if (!viewButtons.some((button) => button.value === key)) return;
+    for (const button of viewButtons) button.setAttribute("aria-pressed", String(button.value === key));
+    display();
+  };
+  for (const button of viewButtons) button.addEventListener("click", () => selectMode(button.value));
   showButton.addEventListener("click", togglePreview);
   previous.addEventListener("click", () => changePage(-1));
   next.addEventListener("click", () => changePage(1));
   downloadButton.addEventListener("click", () => void download());
   dismiss.addEventListener("click", () => { processing.hidden = true; });
   sync();
-  return { show, copy, reset };
+  return { show, selectMode, copy, reset };
 };

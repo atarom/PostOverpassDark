@@ -327,9 +327,8 @@ const initializeApp = (deps) => {
   const textResult = (result, start, engine) => {
     const time = elapsed(start);
     const format = result.format.toUpperCase();
-    dataView.value = "raw";
+    ui.selectDataView("raw");
     ui.setStatus(`<strong>Respuesta textual recibida</strong><br>Formato: ${esc(format)} · Tiempo: ${time}`, "ok", engine === "qlever");
-    ui.show();
     showTab("data");
     ui.log(`Respuesta ${format} recibida\nSin representación en el mapa\nTiempo: ${time}`);
     ui.overlayDone();
@@ -523,7 +522,6 @@ const initializeApp = (deps) => {
   };
   const dismissOverlay = () => busy ? stop("Consulta cancelada por el usuario") : ui.overlayClose();
   overlayButton.onclick = dismissOverlay;
-  dataView.onchange = ui.show;
   copyButton.onclick = ui.copy;
   runButton.onclick = run;
   document.addEventListener("keydown", (event) => {

@@ -166,5 +166,5 @@ export const createUI = ({ map, status, dataOutput, dataView, overlay, overlayLo
     requestAnimationFrame(() => map.updateSize());
   };
   const copy = () => viewer.copy();
-  return { log, overlayClose, overlayOpen, overlayDone, setStatus, show, setResultData, tab, copy, operation, clearOperation };
+  return { log, overlayClose, overlayOpen, overlayDone, setStatus, show, selectDataView: viewer.selectMode, setResultData, tab, copy, operation, clearOperation };
 };

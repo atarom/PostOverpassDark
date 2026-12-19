@@ -221,11 +221,11 @@ out center;</textarea>
           aria-labelledby="dataTabBtn"
         >
           <div class="tools">
-            <select id="dataView" aria-label="Datos mostrados">
-              <option value="query">Consulta enviada</option>
-              <option value="raw">Respuesta original</option>
-              <option value="geojson">GeoJSON</option>
-            </select>
+            <div id="dataView" role="group" aria-label="Datos mostrados">
+              <button type="button" value="query" aria-pressed="true">Consulta enviada</button>
+              <button type="button" value="raw" aria-pressed="false">Respuesta original</button>
+              <button type="button" value="geojson" aria-pressed="false">GeoJSON</button>
+            </div>
             <button id="copyDataBtn" type="button">Copiar</button>
           </div>
           <pre id="dataOutput">Sin datos.</pre>
