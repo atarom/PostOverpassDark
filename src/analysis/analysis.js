@@ -1,6 +1,6 @@
 import { createVirtualValues } from "./virtual-values.js";
 import { createKeyPurge } from "./purge-controls.js";
-import { createValueCopier } from "./copy-values.js";
+import { createCountCopier } from "./copy-values.js";
 import { createNumericHistogram } from "./numeric-histogram.js";
 import { createGeometryAnalysis } from "./geometry-analysis.js";
 import { createSpatialIsolation } from "./spatial-isolation.js";
@@ -101,7 +101,8 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
   valuesLabel.classList.add("analysis-box");
   let collection = { type: "FeatureCollection", features: [] };
   let info = { keys: [], numericKeys: [] };
-  const valueCopier = createValueCopier({ label: valuesLabel, getContext: () => ({ key: key.value, total: info.keys.find(([name]) => name === key.value)?.[1] || 0, mode: countMode.value }) });
+  const keyCopier = createCountCopier({ label: key.previousElementSibling, keys: true, getContext: () => ({ total: collection.features.length }) });
+  const valueCopier = createCountCopier({ label: valuesLabel, getContext: () => ({ key: key.value, total: info.keys.find(([name]) => name === key.value)?.[1] || 0, mode: countMode.value }) });
   let colors = Object.create(null);
   let selectedValue = null;
   let timer;
@@ -408,6 +409,7 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
     collection = next?.type === "FeatureCollection" && Array.isArray(next.features) ? next : { type: "FeatureCollection", features: [] };
     invalidateRegex();
     info = analyzeCollection(collection);
+    keyCopier.setRows(info.keys);
     const sameKey = populateKeys(key, info.keys);
     const sameNumericKey = populateKeys(numericKey, info.numericKeys);
     if (preserveFilters && !sameKey) {
@@ -437,6 +439,7 @@ export const createAnalysis = ({ elements, onChange, onPurge, getShapeReference 
     key.replaceChildren();
     numericKey.replaceChildren();
     virtualValues.setData([], null, "Sin datos.");
+    keyCopier.setRows([]);
     valueCopier.setRows([]);
     summary.textContent = "Ejecuta una consulta para analizar sus tags.";
     renderRegex();
