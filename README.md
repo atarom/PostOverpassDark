@@ -41,11 +41,9 @@
 
 - Acceso directo desde los popups a OpenStreetMap, iD, Rapid, Level0 y JOSM.
 - Envío a JOSM mediante Remote Control, exportación de identificadores OSM y apertura de resultados en otra pestaña mediante IDsToPOD.
-- Enlaces compartidos autocontenidos con selección automática del formato más compacto entre Directo, DEFLATE y POD-Context, un compresor propio con codificación adaptativa de identificadores OSM, diccionario de consultas SQL, Overpass y SPARQL, compresión contextual y de repeticiones, sin dependencias externas adicionales y con verificación de integridad.
+- Enlaces compartidos autocontenidos con selección automática del formato más compacto entre Directo, DEFLATE y POD-Context.
 
 ## Tecnologías y datos
-
-Aplicación web estática en JavaScript con módulos ES y Web Workers, sin proceso de compilación ni backend propio.
 
 - [OpenLayers](https://openlayers.org/) — renderización WebGL, filtros dinámicos y navegación del mapa.
 - [OpenStreetMap](https://www.openstreetmap.org/) — teselas del mapa base; [atribución y licencia de los datos](https://www.openstreetmap.org/copyright).
