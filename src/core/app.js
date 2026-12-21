@@ -568,24 +568,15 @@ const initializeApp = (deps) => {
   };
   void restoreShared();
 };
-const boot = async () => {
+export const boot = async (signal) => {
   const button = $("runBtn");
   const status = $("status");
   const query = $("query");
   const fallback = query.querySelector("textarea");
   if (fallback) fallback.value = fallback.value.trim().replace(/^[ \t]+/gm, "");
-  button.disabled = true;
-  status.textContent = "Cargando editor y mapa…";
-  try {
-    const deps = await loadDependencies();
-    initializeApp(deps);
-    button.disabled = false;
-    status.textContent = "Pulsa Ejecutar o Ctrl+Intro para ejecutar la consulta.";
-  } catch (error) {
-    if (fallback && !query.querySelector(".cm-editor")) query.replaceChildren(fallback);
-    status.className = "status err";
-    status.textContent = "No se pudo iniciar la aplicación: " + (error.message || String(error));
-    console.error(error);
-  }
+  const deps = await loadDependencies();
+  signal.throwIfAborted();
+  initializeApp(deps);
+  button.disabled = false;
+  status.textContent = "Pulsa Ejecutar o Ctrl+Intro para ejecutar la consulta.";
 };
-document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", boot, { once: true }) : boot();

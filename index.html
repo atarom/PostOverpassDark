@@ -343,7 +343,68 @@ out center;</textarea>
       </details>
       <div id="shareMessage" class="share-message" role="status" aria-live="polite"></div>
     </dialog>
+    <script>
+{
+  const loading = document.getElementById("queryLoading");
+  const query = document.getElementById("query");
+  const status = document.getElementById("status");
+  const button = document.getElementById("runBtn");
+  const retryKey = "postoverpassdark:boot-retry";
+  const controller = new AbortController();
+  const resetRetry = () => {
+    try { sessionStorage.removeItem(retryKey); } catch {}
+  };
+  const retryOnce = () => {
+    try {
+      if (sessionStorage.getItem(retryKey)) return false;
+      sessionStorage.setItem(retryKey, "1");
+      return true;
+    } catch { return false; }
+  };
+  const fail = (message) => {
+    if (controller.signal.aborted) return;
+    controller.abort();
+    clearTimeout(timer);
+    button.disabled = true;
+    status.className = "status err";
+    status.textContent = message;
+    if (!loading.isConnected) query.append(loading);
+    if (retryOnce()) {
+      loading.textContent = "Reintentando cargar el editor…";
+      location.reload();
+      return;
+    }
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.textContent = "Reintentar";
+    retry.onclick = () => {
+      resetRetry();
+      location.reload();
+    };
+    loading.replaceChildren("No se pudo cargar el editor.", document.createElement("br"), retry);
+  };
+  try {
+    if (sessionStorage.getItem(retryKey)) loading.textContent = "Reintentando cargar el editor…";
+  } catch {}
+  status.textContent = "Cargando editor y mapa…";
+  const timer = setTimeout(() => fail("Tiempo de espera agotado al cargar el editor y mapa."), 5000);
+  document.addEventListener("DOMContentLoaded", () => {
+    if (controller.signal.aborted) return;
+    import("./src/core/app.js").then(({ boot }) => {
+      controller.signal.throwIfAborted();
+      return boot(controller.signal);
+    }).then(() => {
+      if (controller.signal.aborted) return;
+      clearTimeout(timer);
+      resetRetry();
+    }).catch((error) => {
+      if (controller.signal.aborted) return;
+      console.error(error);
+      fail("No se pudo iniciar la aplicación: " + (error?.message || String(error)));
+    });
+  }, { once: true });
+}
+    </script>
     <script src="./src/map/webgl-diagnostics.js"></script>
-    <script type="module" src="./src/core/app.js"></script>
   </body>
 </html>
