@@ -28,6 +28,7 @@ loadStylesheet(new URL("../ui/config-panel.css", import.meta.url).href);
 loadStylesheet(new URL("../query/simple-area.css", import.meta.url).href);
 const STORE = { wrap: "postoverpassdark:wrap", mode: "postoverpassdark:render", heat: "postoverpassdark:heat", areas: "postoverpassdark:geocode-areas" };
 const PRESETS = { overpass: OVERPASS_PRESETS, postpass: POSTPASS_PRESETS, qlever: QLEVER_PRESETS };
+const queryStoreKey = (engine) => `postoverpassdark:query:${engine}`;
 const MODE_LABELS = { overpass: "Overpass QL", postpass: "Postpass SQL", qlever: "QLever SPARQL" };
 const initializeApp = (deps) => {
   const [status, dataOutput, dataView, runButton, endpoint, overlay, overlayLog, copyButton, queryNode, wrapLines, renderMode, presetToggle, presetPanel, presetList] = "status dataOutput dataView runBtn endpoint ov ovLog copyDataBtn query wrapLines renderMode presetToggle presetPanel presetList".split(" ").map($);
@@ -37,8 +38,16 @@ const initializeApp = (deps) => {
     const engine = endpoint.selectedOptions[0]?.dataset.engine;
     return Object.hasOwn(PRESETS, engine) ? engine : "overpass";
   };
-  const defaults = Object.fromEntries(Object.entries(PRESETS).map(([engine, presets]) => [engine, presets[0]?.query ?? ""]));
+  const defaults = Object.fromEntries(Object.entries(PRESETS).map(([engine, presets]) => [engine, storage.getItem(queryStoreKey(engine)) ?? presets[0]?.query ?? ""]));
   let editor;
+  let restoringQuery = false;
+  const restoreQuery = (restore) => {
+    restoringQuery = true;
+    try { restore(); } finally { restoringQuery = false; }
+  };
+  const markLocalFragment = (fragment, url = location.href) => {
+    try { history.replaceState({ ...history.state, podLocalFragment: fragment, podLocalEndpoint: fragment ? endpoint.value : null }, "", url); } catch {}
+  };
   let busy = false;
   let cooldown;
   let queryMode = "advanced";
@@ -101,7 +110,14 @@ const initializeApp = (deps) => {
     });
     syncPreset();
   };
-  editor = createEditor({ deps, queryNode, wrapMode: wrap, engine: getEngine(), defaults, onChange: () => { syncPreset(); cooldown?.sync(); } });
+  editor = createEditor({ deps, queryNode, wrapMode: wrap, engine: getEngine(), defaults, onChange: (query, engine) => {
+    if (!restoringQuery && storage.setItem(queryStoreKey(engine), query)) {
+      const fragment = sharedFragment();
+      if (fragment && (history.state?.podLocalFragment !== fragment || history.state?.podLocalEndpoint !== endpoint.value)) markLocalFragment(fragment);
+    }
+    syncPreset();
+    cooldown?.sync();
+  } });
   const simpleEvents = { onChange: () => cooldown?.sync(), onActivate: () => setQueryMode("simple") };
   const simpleEditor = createSimpleEditor({ deps, parent: $("simpleQuery"), ...simpleEvents });
   const simpleArea = createSimpleAreaInput({ parent: $("simpleQueryRow"), ...simpleEvents, onChange: () => { if (bboxTool.hasSelection()) bboxTool.clear(); else { clearSearchOutline(); cooldown?.sync(); } } });
@@ -170,7 +186,11 @@ const initializeApp = (deps) => {
       try {
         const state = { ...shareState(bookmarkRun.query), ...bookmarkRun, autoRun: true };
         const encoded = await encodeShare(state);
-        if (revision === bookmarkRevision) history.replaceState(history.state, "", `#s=${encoded}`);
+        if (revision === bookmarkRevision) {
+          const fragment = sharedFragment();
+          const localDraft = storage.getItem(queryStoreKey(editor.getEngine())) === editor.getQuery() || !!fragment && history.state?.podLocalFragment === fragment;
+          markLocalFragment(localDraft ? encoded : null, `#s=${encoded}`);
+        }
       } catch (error) {
         console.warn("No se pudo actualizar el enlace del marcador", error);
       }
@@ -496,13 +516,15 @@ const initializeApp = (deps) => {
   };
   const syncEngine = (engine) => {
     if (engine === editor.getEngine()) return false;
-    editor.setMode(engine);
+    restoreQuery(() => editor.setMode(engine));
     renderPresets();
     return true;
   };
   endpoint.onchange = () => {
     if (busy) stop("Consulta cancelada al cambiar de servidor");
     const next = getEngine();
+    const fragment = sharedFragment();
+    if (fragment) markLocalFragment(fragment);
     if (syncEngine(next)) {
       showStatus(`Modo <strong>${MODE_LABELS[next]}</strong> listo para ejecutar.`);
     }
@@ -543,13 +565,21 @@ const initializeApp = (deps) => {
     if (!fragment) return;
     try {
       const shared = await decodeShare(fragment);
-      if (![...endpoint.options].some((option) => option.value === shared.endpoint)) throw Error("El servidor compartido no está disponible");
-      endpoint.value = shared.endpoint;
-      const engine = getEngine();
-      syncEngine(engine);
-      editor.setQuery(shared.query);
-      simpleEditor.setQuery("");
-      simpleArea.value = "";
+      const localEndpoint = history.state?.podLocalFragment === fragment && history.state?.podLocalEndpoint;
+      const localBookmark = !!localEndpoint && [...endpoint.options].some((option) => option.value === localEndpoint);
+      if (localBookmark && endpoint.value !== localEndpoint) {
+        endpoint.value = localEndpoint;
+        endpoint.dispatchEvent(new Event("change"));
+      }
+      const localDraft = localBookmark && (endpoint.value !== shared.endpoint || storage.getItem(queryStoreKey(getEngine())) !== null && editor.getQuery() !== shared.query);
+      if (!localDraft) {
+        if (![...endpoint.options].some((option) => option.value === shared.endpoint)) throw Error("El servidor compartido no está disponible");
+        endpoint.value = shared.endpoint;
+        syncEngine(getEngine());
+        restoreQuery(() => editor.setQuery(shared.query));
+        simpleEditor.setQuery("");
+        simpleArea.value = "";
+      }
       setQueryMode("advanced");
       mapController.setHeat(shared.heat);
       renderMode.value = shared.heatMode ? "heat" : "normal";
@@ -558,8 +588,13 @@ const initializeApp = (deps) => {
       setPosition(shared);
       mapController.bboxTool.clear();
       map.updateSize();
-      josm.setEngine(engine);
+      josm.setEngine(editor.getEngine());
       syncPreset();
+      if (localDraft) {
+        markLocalFragment(null, location.pathname + location.search);
+        showStatus("<strong>Consulta personal restaurada</strong><br>Preparada para ejecutar", "ok");
+        return;
+      }
       showStatus(`<strong>Consulta compartida restaurada</strong><br>${shared.autoRun ? "Ejecutando automáticamente…" : "Preparada para ejecutar"}`, "ok");
       if (shared.autoRun) requestAnimationFrame(() => run());
     } catch (error) {
